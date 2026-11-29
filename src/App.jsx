@@ -123,7 +123,7 @@ function App() {
     }));
   }
 
-  // إعادة تشغيل اختبار Cloudflare للحصول على Token جديد
+  // إعادة تشغيل اختبار الحماية
   function resetTurnstile() {
     setTurnstileToken("");
     setTurnstileKey((current) => current + 1);
@@ -161,7 +161,7 @@ function App() {
       }));
 
       const { data, error } = await supabase.functions.invoke(
-        "place-order",
+        "super-endpoint",
         {
           body: {
             customer: {
