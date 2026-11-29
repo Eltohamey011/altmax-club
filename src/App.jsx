@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import { Turnstile } from "@marsidev/react-turnstile";
+import Admin from "./Admin";
 import "./App.css";
 
 function App() {
@@ -179,7 +180,6 @@ function App() {
         }
       );
 
-      // عرض تفاصيل الخطأ الحقيقية
       if (error) {
         console.error("Order submission error:", error);
 
@@ -240,6 +240,10 @@ function App() {
 
           <a href="#cart" className="cart">
             CART ({cart.length})
+          </a>
+
+          <a href="#admin" className="cart">
+            ADMIN
           </a>
         </div>
       </header>
@@ -687,6 +691,11 @@ function App() {
         <section className="about" id="about">
           <p>ALTMAX CLUB — MORE THAN CLOTHING.</p>
           <h2>WEAR THE DIFFERENCE.</h2>
+        </section>
+
+        {/* ADMIN DASHBOARD */}
+        <section id="admin">
+          <Admin />
         </section>
 
       </main>
