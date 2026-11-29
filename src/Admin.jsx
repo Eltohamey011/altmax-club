@@ -1,52 +1,85 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import "./Admin.css";
 
 function Admin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [user, setUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
   const [orders, setOrders] = useState([]);
+  const [orderItems, setOrderItems] = useState([]);
   const [products, setProducts] = useState([]);
+
   const [section, setSection] = useState("orders");
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [search, setSearch] = useState("");
+
+  const emptyProduct = {
+    name: "",
+    description: "",
+    price: "",
+    category: "HOODIES",
+    image_url: "",
+    sizes: "M, L, XL, XXL",
+    colors: "Black, White",
+    stock: 0,
+    is_active: true,
+  };
+
+  const [productForm, setProductForm] = useState(emptyProduct);
 
   useEffect(() => {
     checkSession();
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
-      checkSession();
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session) {
+        setUser(null);
+        setIsAdmin(false);
+      }
     });
 
     return () => subscription.unsubscribe();
   }, []);
 
   async function checkSession() {
-    const { data } = await supabase.auth.getSession();
-    const currentUser = data.session?.user;
+    setLoading(true);
 
-    if (!currentUser) {
+    const { data, error } = await supabase.auth.getSession();
+
+    if (error || !data.session?.user) {
       setUser(null);
       setIsAdmin(false);
       setLoading(false);
       return;
     }
 
-    const { data: admin } = await supabase
+    const currentUser = data.session.user;
+
+    const { data: admin, error: adminError } = await supabase
       .from("admins")
       .select("user_id")
       .eq("user_id", currentUser.id)
       .maybeSingle();
 
+    if (adminError) console.error(adminError);
+
     setUser(currentUser);
     setIsAdmin(!!admin);
 
     if (admin) {
-      await loadOrders();
-      await loadProducts();
+      await Promise.all([
+        loadOrders(),
+        loadProducts(),
+        loadOrderItems(),
+      ]);
     }
 
     setLoading(false);
@@ -54,6 +87,7 @@ function Admin() {
 
   async function login(e) {
     e.preventDefault();
+
     setError("");
     setLoading(true);
 
@@ -73,8 +107,12 @@ function Admin() {
 
   async function logout() {
     await supabase.auth.signOut();
+
     setUser(null);
     setIsAdmin(false);
+    setOrders([]);
+    setProducts([]);
+    setOrderItems([]);
   }
 
   async function loadOrders() {
@@ -89,6 +127,20 @@ function Admin() {
     }
 
     setOrders(data || []);
+  }
+
+  async function loadOrderItems() {
+    const { data, error } = await supabase
+      .from("order_items")
+      .select("*")
+      .order("id", { ascending: false });
+
+    if (error) {
+      console.error(error);
+      return;
+    }
+
+    setOrderItems(data || []);
   }
 
   async function loadProducts() {
@@ -119,131 +171,720 @@ function Admin() {
     await loadOrders();
   }
 
+  async function updatePaymentStatus(id, payment_status) {
+    const { error } = await supabase
+      .from("orders")
+      .update({ payment_status })
+      .eq("id", id);
+
+    if (error) {
+      alert("Unable to update payment status.");
+      return;
+    }
+
+    await loadOrders();
+  }
+
+  function updateProductForm(e) {
+    const { name, value, type, checked } = e.target;
+
+    setProductForm((current) => ({
+      ...current,
+      [name]: type === "checkbox" ? checked : value,
+    }));
+  }
+
+  function startNewProduct() {
+    setEditingProduct(null);
+    setProductForm(emptyProduct);
+  }
+
+  function editProduct(product) {
+    setEditingProduct(product.id);
+
+    setProductForm({
+      name: product.name || "",
+      description: product.description || "",
+      price: product.price ?? "",
+      category: product.category || "HOODIES",
+      image_url: product.image_url || "",
+      sizes: (product.sizes || []).join(", "),
+      colors: (product.colors || []).join(", "),
+      stock: product.stock ?? 0,
+      is_active: product.is_active ?? true,
+    });
+
+    document.getElementById("product-form")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
+  async function saveProduct(e) {
+    e.preventDefault();
+
+    if (saving) return;
+
+    if (!productForm.name.trim()) {
+      alert("Product name is required.");
+      return;
+    }
+
+    if (
+      productForm.price === "" ||
+      !Number.isFinite(Number(productForm.price)) ||
+      Number(productForm.price) < 0
+    ) {
+      alert("Please enter a valid product price.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(Number(productForm.stock)) ||
+      Number(productForm.stock) < 0
+    ) {
+      alert("Please enter a valid stock quantity.");
+      return;
+    }
+
+    setSaving(true);
+
+    const productData = {
+      name: productForm.name.trim(),
+      description: productForm.description.trim(),
+      price: Number(productForm.price),
+      category: productForm.category,
+      image_url: productForm.image_url.trim(),
+      sizes: productForm.sizes
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+      colors: productForm.colors
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+      stock: Number(productForm.stock),
+      is_active: productForm.is_active,
+    };
+
+    let result;
+
+    if (editingProduct) {
+      result = await supabase
+        .from("products")
+        .update(productData)
+        .eq("id", editingProduct);
+    } else {
+      result = await supabase
+        .from("products")
+        .insert([productData]);
+    }
+
+    if (result.error) {
+      console.error(result.error);
+      alert("Unable to save product: " + result.error.message);
+      setSaving(false);
+      return;
+    }
+
+    setProductForm(emptyProduct);
+    setEditingProduct(null);
+
+    await loadProducts();
+
+    setSaving(false);
+  }
+
+  async function hideProduct(product) {
+    if (!window.confirm(`Hide ${product.name} from the store?`)) return;
+
+    const { error } = await supabase
+      .from("products")
+      .update({ is_active: false })
+      .eq("id", product.id);
+
+    if (error) {
+      alert("Unable to hide product.");
+      return;
+    }
+
+    await loadProducts();
+  }
+
+  async function showProduct(product) {
+    const { error } = await supabase
+      .from("products")
+      .update({ is_active: true })
+      .eq("id", product.id);
+
+    if (error) {
+      alert("Unable to activate product.");
+      return;
+    }
+
+    await loadProducts();
+  }
+
+  const filteredOrders = orders.filter((order) => {
+    const term = search.toLowerCase();
+
+    return (
+      String(order.id).toLowerCase().includes(term) ||
+      (order.customer_name || "").toLowerCase().includes(term) ||
+      (order.phone || "").toLowerCase().includes(term)
+    );
+  });
+
+  const filteredProducts = products.filter((product) =>
+    (product.name || "").toLowerCase().includes(search.toLowerCase())
+  );
+
+  const formatDate = (date) =>
+    new Date(date).toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
   if (loading) {
-    return <div className="admin-panel">LOADING...</div>;
+    return (
+      <div className="admin-loading">
+        <div className="admin-loader"></div>
+        <p>ALTMAX CLUB</p>
+        <span>LOADING DASHBOARD</span>
+      </div>
+    );
   }
 
   if (!user) {
     return (
-      <section className="admin-panel">
-        <h2>ALTMAX CLUB — ADMIN LOGIN</h2>
+      <section className="admin-login-page">
+        <div className="admin-login-box">
+          <div className="admin-login-logo">ALTMAX<span>.</span></div>
+          <div className="admin-login-label">PRIVATE ACCESS</div>
+          <h1>Welcome Back.</h1>
+          <p>Sign in to manage your store.</p>
 
-        <form onSubmit={login} className="checkout-form">
-          <label>
-            EMAIL
+          <form onSubmit={login}>
+            <label>EMAIL ADDRESS</label>
             <input
               type="email"
+              placeholder="Enter your email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
             />
-          </label>
 
-          <label>
-            PASSWORD
+            <label>PASSWORD</label>
             <input
               type="password"
+              placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
-          </label>
 
-          {error && <p>{error}</p>}
+            {error && <div className="admin-error">{error}</div>}
 
-          <button className="shop-button" type="submit">
-            LOGIN
-          </button>
-        </form>
+            <button className="admin-primary-btn" type="submit">
+              SIGN IN <span>→</span>
+            </button>
+          </form>
+
+          <div className="admin-login-footer">
+            ALTMAX CLUB © {new Date().getFullYear()}
+          </div>
+        </div>
       </section>
     );
   }
 
   if (!isAdmin) {
     return (
-      <section className="admin-panel">
-        <h2>ACCESS DENIED</h2>
-        <p>This account is not an administrator.</p>
-        <button onClick={logout}>LOGOUT</button>
+      <section className="admin-login-page">
+        <div className="admin-login-box">
+          <div className="admin-login-logo">ALTMAX<span>.</span></div>
+          <h1>Access Denied</h1>
+          <p>This account is not authorized to access the dashboard.</p>
+          <button className="admin-primary-btn" onClick={logout}>
+            LOG OUT
+          </button>
+        </div>
       </section>
     );
   }
 
   return (
-    <section className="admin-panel">
-      <h2>ALTMAX CLUB — DASHBOARD</h2>
+    <section className="altmax-dashboard">
+      <aside className="admin-sidebar">
+        <div className="admin-brand">
+          ALTMAX<span>.</span>
+          <small>CONTROL CENTER</small>
+        </div>
 
-      <p>Welcome, {user.email}</p>
+        <div className="admin-side-label">MAIN MENU</div>
 
-      <button onClick={logout}>LOGOUT</button>
-
-      <div className="admin-navigation">
-        <button onClick={() => setSection("orders")}>
-          ORDERS ({orders.length})
+        <button
+          className={`admin-side-link ${section === "orders" ? "selected" : ""}`}
+          onClick={() => setSection("orders")}
+        >
+          <span>▤</span> Orders
+          <b>{orders.length}</b>
         </button>
 
-        <button onClick={() => setSection("products")}>
-          PRODUCTS ({products.length})
+        <button
+          className={`admin-side-link ${section === "products" ? "selected" : ""}`}
+          onClick={() => setSection("products")}
+        >
+          <span>□</span> Products
+          <b>{products.length}</b>
         </button>
-      </div>
 
-      {section === "orders" && (
-        <div>
-          <h3>ORDERS MANAGEMENT</h3>
+        <div className="admin-sidebar-bottom">
+          <div className="admin-profile">
+            <div className="admin-avatar">A</div>
+            <div>
+              <strong>Administrator</strong>
+              <small>{user.email}</small>
+            </div>
+          </div>
 
-          {orders.length === 0 && <p>No orders yet.</p>}
+          <button className="admin-logout" onClick={logout}>
+            ↗ LOG OUT
+          </button>
+        </div>
+      </aside>
 
-          {orders.map((order) => (
-            <div className="admin-card" key={order.id}>
-              <h3>Order #{order.id}</h3>
+      <main className="admin-main">
+        <header className="admin-topbar">
+          <div>
+            <span className="admin-breadcrumb">ALTMAX CLUB / ADMIN</span>
+            <h1>{section === "orders" ? "Orders" : "Products"}</h1>
+          </div>
 
-              <p>Customer: {order.customer_name}</p>
-              <p>Phone: {order.phone}</p>
-              <p>Email: {order.email}</p>
-              <p>Address: {order.address}</p>
-              <p>Payment: {order.payment_method}</p>
-              <p>Total: EGP {order.total}</p>
+          <div className="admin-topbar-right">
+            <span className="admin-live-dot"></span>
+            STORE MANAGEMENT
+          </div>
+        </header>
 
-              <label>
-                ORDER STATUS
-                <select
-                  value={order.status || "pending"}
-                  onChange={(e) =>
-                    updateOrderStatus(order.id, e.target.value)
-                  }
+        <div className="admin-main-content">
+          <div className="admin-welcome">
+            <div>
+              <span>OVERVIEW</span>
+              <h2>Good to see you.</h2>
+              <p>Here's what's happening with your store today.</p>
+            </div>
+            <div className="admin-date">
+              {new Date().toLocaleDateString("en-GB", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </div>
+          </div>
+
+          <div className="admin-stats-grid">
+            <div className="admin-stat-box">
+              <div className="admin-stat-top">
+                <span>TOTAL ORDERS</span>
+                <span className="admin-stat-icon">▤</span>
+              </div>
+              <h2>{orders.length}</h2>
+              <small>All customer orders</small>
+            </div>
+
+            <div className="admin-stat-box">
+              <div className="admin-stat-top">
+                <span>TOTAL PRODUCTS</span>
+                <span className="admin-stat-icon">□</span>
+              </div>
+              <h2>{products.length}</h2>
+              <small>Products in catalogue</small>
+            </div>
+
+            <div className="admin-stat-box">
+              <div className="admin-stat-top">
+                <span>ACTIVE PRODUCTS</span>
+                <span className="admin-stat-icon">✓</span>
+              </div>
+              <h2>{products.filter((p) => p.is_active).length}</h2>
+              <small>Visible in your store</small>
+            </div>
+
+            <div className="admin-stat-box">
+              <div className="admin-stat-top">
+                <span>PENDING ORDERS</span>
+                <span className="admin-stat-icon">◷</span>
+              </div>
+              <h2>{orders.filter((o) => o.status === "pending").length}</h2>
+              <small>Awaiting processing</small>
+            </div>
+          </div>
+
+          <div className="admin-toolbar">
+            <div className="admin-tabs">
+              <button
+                className={section === "orders" ? "active" : ""}
+                onClick={() => {
+                  setSection("orders");
+                  setSearch("");
+                }}
+              >
+                ORDERS
+              </button>
+
+              <button
+                className={section === "products" ? "active" : ""}
+                onClick={() => {
+                  setSection("products");
+                  setSearch("");
+                }}
+              >
+                PRODUCTS
+              </button>
+            </div>
+
+            <div className="admin-toolbar-actions">
+              <div className="admin-search">
+                <span>⌕</span>
+                <input
+                  placeholder={section === "orders" ? "Search orders..." : "Search products..."}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              <button
+                className="admin-refresh-btn"
+                onClick={() => {
+                  loadOrders();
+                  loadOrderItems();
+                  loadProducts();
+                }}
+              >
+                ↻ REFRESH
+              </button>
+            </div>
+          </div>
+
+          {section === "orders" && (
+            <div className="admin-section">
+              <div className="admin-section-heading">
+                <div>
+                  <h2>Recent Orders</h2>
+                  <p>View and manage customer orders.</p>
+                </div>
+                <span>{filteredOrders.length} ORDERS</span>
+              </div>
+
+              {filteredOrders.length === 0 ? (
+                <div className="admin-empty">
+                  <div>▤</div>
+                  <h3>No orders found</h3>
+                  <p>Customer orders will appear here.</p>
+                </div>
+              ) : (
+                <div className="admin-orders-list">
+                  {filteredOrders.map((order) => {
+                    const items = orderItems.filter(
+                      (item) => item.order_id === order.id
+                    );
+
+                    return (
+                      <article className="admin-order-card" key={order.id}>
+                        <div className="admin-order-heading">
+                          <div>
+                            <span className="admin-order-number">ORDER #{String(order.id).slice(0, 8)}</span>
+                            <h3>{order.customer_name}</h3>
+                            <small>{formatDate(order.created_at)}</small>
+                          </div>
+
+                          <strong className="admin-order-total">
+                            EGP {Number(order.total).toLocaleString()}
+                          </strong>
+                        </div>
+
+                        <div className="admin-order-info">
+                          <div><span>PHONE</span><strong>{order.phone}</strong></div>
+                          <div><span>EMAIL</span><strong>{order.email || "—"}</strong></div>
+                          <div><span>LOCATION</span><strong>{[order.city, order.country].filter(Boolean).join(", ") || "—"}</strong></div>
+                          <div><span>PAYMENT</span><strong>{order.payment_method}</strong></div>
+                        </div>
+
+                        <div className="admin-order-address">
+                          <span>DELIVERY ADDRESS</span>
+                          <p>{order.address || "No address provided"}</p>
+                        </div>
+
+                        <div className="admin-order-items">
+                          <span>ORDER ITEMS</span>
+                          {items.length === 0 ? (
+                            <p>No item details available.</p>
+                          ) : (
+                            items.map((item) => (
+                              <div className="admin-item-row" key={item.id}>
+                                <strong>{item.product_name}</strong>
+                                <span>{item.size} / {item.color}</span>
+                                <span>× {item.quantity}</span>
+                                <b>EGP {Number(item.price).toLocaleString()}</b>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <div className="admin-order-controls">
+                          <label>
+                            ORDER STATUS
+                            <select
+                              value={order.status || "pending"}
+                              onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="processing">Processing</option>
+                              <option value="shipped">Shipped</option>
+                              <option value="delivered">Delivered</option>
+                              <option value="cancelled">Cancelled</option>
+                            </select>
+                          </label>
+
+                          <label>
+                            PAYMENT STATUS
+                            <select
+                              value={order.payment_status || "pending"}
+                              onChange={(e) => updatePaymentStatus(order.id, e.target.value)}
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="paid">Paid</option>
+                              <option value="failed">Failed</option>
+                              <option value="refunded">Refunded</option>
+                            </select>
+                          </label>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {section === "products" && (
+            <div className="admin-section">
+              <div className="admin-section-heading">
+                <div>
+                  <h2>Product Catalogue</h2>
+                  <p>Manage your store inventory and products.</p>
+                </div>
+
+                <button
+                  className="admin-add-btn"
+                  onClick={startNewProduct}
                 >
-                  <option value="pending">Pending</option>
-                  <option value="processing">Processing</option>
-                  <option value="shipped">Shipped</option>
-                  <option value="delivered">Delivered</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </label>
+                  + ADD PRODUCT
+                </button>
+              </div>
 
-              <p>Payment Status: {order.payment_status}</p>
-              <p>
-                Date: {new Date(order.created_at).toLocaleString()}
-              </p>
+              <form
+                id="product-form"
+                className="admin-product-form"
+                onSubmit={saveProduct}
+              >
+                <div className="admin-form-heading">
+                  <div>
+                    <span>PRODUCT EDITOR</span>
+                    <h3>{editingProduct ? "Edit Product" : "Add New Product"}</h3>
+                  </div>
+                  {editingProduct && (
+                    <button type="button" onClick={startNewProduct}>
+                      CANCEL
+                    </button>
+                  )}
+                </div>
+
+                <div className="admin-form-grid">
+                  <label>
+                    PRODUCT NAME
+                    <input
+                      name="name"
+                      value={productForm.name}
+                      onChange={updateProductForm}
+                      placeholder="e.g. Essential Hoodie"
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    PRICE (EGP)
+                    <input
+                      type="number"
+                      name="price"
+                      min="0"
+                      step="0.01"
+                      value={productForm.price}
+                      onChange={updateProductForm}
+                      placeholder="500"
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    CATEGORY
+                    <select
+                      name="category"
+                      value={productForm.category}
+                      onChange={updateProductForm}
+                    >
+                      <option value="HOODIES">HOODIES</option>
+                      <option value="SWEATPANTS">SWEATPANTS</option>
+                      <option value="OVERSIZED">OVERSIZED</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    STOCK QUANTITY
+                    <input
+                      type="number"
+                      name="stock"
+                      min="0"
+                      value={productForm.stock}
+                      onChange={updateProductForm}
+                      required
+                    />
+                  </label>
+
+                  <label className="admin-form-full">
+                    IMAGE URL
+                    <input
+                      type="url"
+                      name="image_url"
+                      value={productForm.image_url}
+                      onChange={updateProductForm}
+                      placeholder="https://example.com/product.jpg"
+                    />
+                  </label>
+
+                  <label className="admin-form-full">
+                    DESCRIPTION
+                    <textarea
+                      name="description"
+                      rows="3"
+                      value={productForm.description}
+                      onChange={updateProductForm}
+                      placeholder="Describe your product..."
+                    />
+                  </label>
+
+                  <label>
+                    AVAILABLE SIZES
+                    <input
+                      name="sizes"
+                      value={productForm.sizes}
+                      onChange={updateProductForm}
+                      placeholder="M, L, XL, XXL"
+                    />
+                  </label>
+
+                  <label>
+                    AVAILABLE COLORS
+                    <input
+                      name="colors"
+                      value={productForm.colors}
+                      onChange={updateProductForm}
+                      placeholder="Black, White, Grey"
+                    />
+                  </label>
+                </div>
+
+                <div className="admin-form-bottom">
+                  <label className="admin-active-toggle">
+                    <input
+                      type="checkbox"
+                      name="is_active"
+                      checked={productForm.is_active}
+                      onChange={updateProductForm}
+                    />
+                    <span></span>
+                    <div>
+                      <strong>Product is active</strong>
+                      <small>Visible to customers in the store</small>
+                    </div>
+                  </label>
+
+                  <button
+                    className="admin-primary-btn admin-save-btn"
+                    type="submit"
+                    disabled={saving}
+                  >
+                    {saving ? "SAVING..." : editingProduct ? "SAVE CHANGES →" : "ADD PRODUCT →"}
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-products-heading">
+                <h3>All Products</h3>
+                <span>{filteredProducts.length} PRODUCTS</span>
+              </div>
+
+              {filteredProducts.length === 0 ? (
+                <div className="admin-empty">
+                  <h3>No products found</h3>
+                  <p>Try another search or add a product.</p>
+                </div>
+              ) : (
+                <div className="admin-products-grid">
+                  {filteredProducts.map((product) => (
+                    <article className="admin-product-card" key={product.id}>
+                      <div className="admin-product-image">
+                        {product.image_url ? (
+                          <img src={product.image_url} alt={product.name} />
+                        ) : (
+                          <div className="admin-no-image">ALTMAX.</div>
+                        )}
+
+                        <span className={product.is_active ? "product-status active" : "product-status hidden"}>
+                          {product.is_active ? "ACTIVE" : "HIDDEN"}
+                        </span>
+                      </div>
+
+                      <div className="admin-product-details">
+                        <span>{product.category}</span>
+                        <h3>{product.name}</h3>
+                        <strong>EGP {Number(product.price).toLocaleString()}</strong>
+                        <p>Stock: {product.stock} units</p>
+
+                        <div className="admin-product-actions">
+                          <button onClick={() => editProduct(product)}>
+                            EDIT
+                          </button>
+
+                          {product.is_active ? (
+                            <button className="danger" onClick={() => hideProduct(product)}>
+                              HIDE
+                            </button>
+                          ) : (
+                            <button className="success" onClick={() => showProduct(product)}>
+                              PUBLISH
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
             </div>
-          ))}
-        </div>
-      )}
+          )}
 
-      {section === "products" && (
-        <div>
-          <h3>PRODUCTS MANAGEMENT</h3>
-
-          {products.map((product) => (
-            <div className="admin-card" key={product.id}>
-              <h3>{product.name}</h3>
-              <p>Category: {product.category}</p>
-              <p>Price: EGP {product.price}</p>
-              <p>Stock: {product.stock}</p>
-              <p>Status: {product.is_active ? "Active" : "Hidden"}</p>
-            </div>
-          ))}
+          <footer className="admin-footer">
+            <span>ALTMAX CLUB</span>
+            <span>WEAR THE DIFFERENCE.</span>
+          </footer>
         </div>
-      )}
+      </main>
     </section>
   );
 }
