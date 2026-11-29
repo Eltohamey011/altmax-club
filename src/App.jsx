@@ -179,12 +179,19 @@ function App() {
         }
       );
 
+      // عرض تفاصيل الخطأ الحقيقية
       if (error) {
         console.error("Order submission error:", error);
 
-        throw new Error(
-          "Unable to connect to the order service. Please try again."
-        );
+        let details = error.message || "Unknown connection error";
+
+        if (error.context instanceof Response) {
+          const responseBody = await error.context.clone().text();
+
+          details += ` | HTTP ${error.context.status}: ${responseBody}`;
+        }
+
+        throw new Error(details);
       }
 
       if (!data?.success) {
