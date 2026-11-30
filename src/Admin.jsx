@@ -229,6 +229,270 @@ function Admin() {
     return product?.image_url || "";
   }
 
+  // PRINT INVOICE
+  function printInvoice(order, items) {
+    const printWindow = window.open(
+      "",
+      "_blank",
+      "width=900,height=700"
+    );
+
+    if (!printWindow) {
+      alert("Please allow pop-ups to print the invoice.");
+      return;
+    }
+
+    const escapeHTML = (value) =>
+      String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[char]);
+
+    const itemsHTML = items.length
+      ? items
+          .map(
+            (item) => `
+              <tr>
+                <td>${escapeHTML(item.product_name)}</td>
+                <td>${escapeHTML(item.size)}</td>
+                <td>${escapeHTML(item.color)}</td>
+                <td>${Number(item.quantity)}</td>
+                <td>EGP ${Number(item.price).toLocaleString("en-EG")}</td>
+                <td>
+                  EGP ${(
+                    Number(item.price) * Number(item.quantity)
+                  ).toLocaleString("en-EG")}
+                </td>
+              </tr>
+            `
+          )
+          .join("")
+      : `
+          <tr>
+            <td colspan="6">No item details available.</td>
+          </tr>
+        `;
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8">
+        <title>ALTMAX CLUB - Invoice</title>
+
+        <style>
+          * {
+            box-sizing: border-box;
+          }
+
+          body {
+            font-family: Arial, sans-serif;
+            color: #111;
+            padding: 35px;
+            max-width: 900px;
+            margin: auto;
+          }
+
+          .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 3px solid #111;
+            padding-bottom: 20px;
+          }
+
+          .logo {
+            font-size: 30px;
+            font-weight: 900;
+            letter-spacing: 2px;
+          }
+
+          .logo span {
+            color: #777;
+          }
+
+          .tagline {
+            font-size: 10px;
+            letter-spacing: 2px;
+            margin-top: 6px;
+          }
+
+          .invoice-title {
+            text-align: right;
+          }
+
+          .invoice-title h1 {
+            margin: 0;
+            font-size: 27px;
+          }
+
+          .invoice-title p {
+            font-size: 12px;
+          }
+
+          .details {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 25px;
+            margin: 30px 0;
+          }
+
+          .details h3 {
+            font-size: 12px;
+            letter-spacing: 1px;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 8px;
+          }
+
+          .details p {
+            font-size: 13px;
+            line-height: 1.7;
+            margin: 5px 0;
+            overflow-wrap: anywhere;
+          }
+
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 25px;
+            font-size: 12px;
+          }
+
+          th {
+            background: #111;
+            color: white;
+            text-align: left;
+            padding: 12px 8px;
+          }
+
+          td {
+            padding: 12px 8px;
+            border-bottom: 1px solid #ddd;
+          }
+
+          .total {
+            text-align: right;
+            margin-top: 25px;
+            font-size: 22px;
+            font-weight: bold;
+          }
+
+          .footer {
+            margin-top: 60px;
+            padding-top: 15px;
+            border-top: 1px solid #ddd;
+            text-align: center;
+            font-size: 11px;
+            letter-spacing: 1px;
+          }
+
+          @media print {
+            body {
+              padding: 10px;
+            }
+
+            @page {
+              size: A4;
+              margin: 15mm;
+            }
+          }
+        </style>
+      </head>
+
+      <body>
+        <div class="header">
+          <div>
+            <div class="logo">ALTMAX<span>.</span></div>
+            <div class="tagline">WEAR THE DIFFERENCE.</div>
+          </div>
+
+          <div class="invoice-title">
+            <h1>INVOICE</h1>
+            <p>
+              ORDER #${escapeHTML(
+                String(order.id).slice(0, 8).toUpperCase()
+              )}
+            </p>
+            <p>${escapeHTML(formatDate(order.created_at))}</p>
+          </div>
+        </div>
+
+        <div class="details">
+          <div>
+            <h3>CUSTOMER DETAILS</h3>
+            <p><strong>${escapeHTML(order.customer_name)}</strong></p>
+            <p>${escapeHTML(order.phone)}</p>
+            <p>${escapeHTML(order.email || "—")}</p>
+          </div>
+
+          <div>
+            <h3>DELIVERY DETAILS</h3>
+            <p>${escapeHTML(order.address || "—")}</p>
+            <p>
+              ${escapeHTML(
+                [order.city, order.country].filter(Boolean).join(", ") || "—"
+              )}
+            </p>
+          </div>
+        </div>
+
+        <h3>ORDER ITEMS</h3>
+
+        <table>
+          <thead>
+            <tr>
+              <th>PRODUCT</th>
+              <th>SIZE</th>
+              <th>COLOR</th>
+              <th>QTY</th>
+              <th>PRICE</th>
+              <th>SUBTOTAL</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${itemsHTML}
+          </tbody>
+        </table>
+
+        <div class="details">
+          <div>
+            <h3>PAYMENT INFORMATION</h3>
+            <p>Method: ${escapeHTML(order.payment_method)}</p>
+            <p>
+              Payment Status:
+              ${escapeHTML(order.payment_status || "pending")}
+            </p>
+            <p>
+              Order Status:
+              ${escapeHTML(order.status || "pending")}
+            </p>
+          </div>
+
+          <div class="total">
+            TOTAL: EGP ${Number(order.total).toLocaleString("en-EG")}
+          </div>
+        </div>
+
+        <div class="footer">
+          ALTMAX CLUB — NOT MADE TO BLEND IN.
+        </div>
+
+        <script>
+          window.onload = function() {
+            window.print();
+          };
+        </script>
+      </body>
+      </html>
+    `);
+
+    printWindow.document.close();
+  }
+
   async function updateOrderStatus(id, status) {
     const { error } = await supabase
       .from("orders")
@@ -469,7 +733,9 @@ function Admin() {
     return (
       <section className="admin-login-page">
         <div className="admin-login-box">
-          <div className="admin-login-logo">ALTMAX<span>.</span></div>
+          <div className="admin-login-logo">
+            ALTMAX<span>.</span>
+          </div>
           <div className="admin-login-label">PRIVATE ACCESS</div>
           <h1>Welcome Back.</h1>
           <p>Sign in to manage your store.</p>
@@ -512,7 +778,9 @@ function Admin() {
     return (
       <section className="admin-login-page">
         <div className="admin-login-box">
-          <div className="admin-login-logo">ALTMAX<span>.</span></div>
+          <div className="admin-login-logo">
+            ALTMAX<span>.</span>
+          </div>
           <h1>Access Denied</h1>
           <p>This account is not authorized to access the dashboard.</p>
           <button className="admin-primary-btn" onClick={logout}>
@@ -534,7 +802,9 @@ function Admin() {
         <div className="admin-side-label">MAIN MENU</div>
 
         <button
-          className={`admin-side-link ${section === "orders" ? "selected" : ""}`}
+          className={`admin-side-link ${
+            section === "orders" ? "selected" : ""
+          }`}
           onClick={() => setSection("orders")}
         >
           <span>▤</span> Orders
@@ -542,7 +812,9 @@ function Admin() {
         </button>
 
         <button
-          className={`admin-side-link ${section === "products" ? "selected" : ""}`}
+          className={`admin-side-link ${
+            section === "products" ? "selected" : ""
+          }`}
           onClick={() => setSection("products")}
         >
           <span>□</span> Products
@@ -579,13 +851,17 @@ function Admin() {
               <button
                 type="button"
                 className="admin-notification-button"
-                onClick={() => setShowNotifications((current) => !current)}
+                onClick={() =>
+                  setShowNotifications((current) => !current)
+                }
                 aria-label="Notifications"
               >
                 ♢
                 {notifications.length > 0 && (
                   <span className="admin-notification-count">
-                    {notifications.length > 99 ? "99+" : notifications.length}
+                    {notifications.length > 99
+                      ? "99+"
+                      : notifications.length}
                   </span>
                 )}
               </button>
@@ -647,6 +923,7 @@ function Admin() {
               <h2>Good to see you.</h2>
               <p>Here's what's happening with your store today.</p>
             </div>
+
             <div className="admin-date">
               {new Date().toLocaleDateString("en-GB", {
                 weekday: "long",
@@ -690,7 +967,9 @@ function Admin() {
                 <span>PENDING ORDERS</span>
                 <span className="admin-stat-icon">◷</span>
               </div>
-              <h2>{orders.filter((o) => o.status === "pending").length}</h2>
+              <h2>
+                {orders.filter((o) => o.status === "pending").length}
+              </h2>
               <small>Awaiting processing</small>
             </div>
           </div>
@@ -724,7 +1003,9 @@ function Admin() {
                   <input
                     type="checkbox"
                     checked={newOrdersOnly}
-                    onChange={(e) => setNewOrdersOnly(e.target.checked)}
+                    onChange={(e) =>
+                      setNewOrdersOnly(e.target.checked)
+                    }
                   />
                   <span className="admin-toggle-slider"></span>
                   <strong>NEW ORDERS ONLY</strong>
@@ -777,7 +1058,9 @@ function Admin() {
               <div className="admin-section-heading">
                 <div>
                   <h2>
-                    {newOrdersOnly ? "New Orders Only" : "Recent Orders"}
+                    {newOrdersOnly
+                      ? "New Orders Only"
+                      : "Recent Orders"}
                   </h2>
                   <p>
                     {newOrdersOnly
@@ -785,6 +1068,7 @@ function Admin() {
                       : "View and manage customer orders."}
                   </p>
                 </div>
+
                 <span>{filteredOrders.length} ORDERS</span>
               </div>
 
@@ -806,7 +1090,10 @@ function Admin() {
                     );
 
                     return (
-                      <article className="admin-order-card" key={order.id}>
+                      <article
+                        className="admin-order-card"
+                        key={order.id}
+                      >
                         <div className="admin-order-heading">
                           <div>
                             <span className="admin-order-number">
@@ -826,10 +1113,12 @@ function Admin() {
                             <span>PHONE</span>
                             <strong>{order.phone}</strong>
                           </div>
+
                           <div>
                             <span>EMAIL</span>
                             <strong>{order.email || "—"}</strong>
                           </div>
+
                           <div>
                             <span>LOCATION</span>
                             <strong>
@@ -838,6 +1127,7 @@ function Admin() {
                                 .join(", ") || "—"}
                             </strong>
                           </div>
+
                           <div>
                             <span>PAYMENT</span>
                             <strong>{order.payment_method}</strong>
@@ -859,14 +1149,18 @@ function Admin() {
                               const imageUrl = getOrderItemImage(item);
 
                               return (
-                                <div className="admin-item-row" key={item.id}>
+                                <div
+                                  className="admin-item-row"
+                                  key={item.id}
+                                >
                                   {imageUrl ? (
                                     <img
                                       className="admin-order-product-image"
                                       src={imageUrl}
                                       alt={item.product_name}
                                       onError={(e) => {
-                                        e.currentTarget.style.display = "none";
+                                        e.currentTarget.style.display =
+                                          "none";
                                       }}
                                     />
                                   ) : (
@@ -876,17 +1170,32 @@ function Admin() {
                                   )}
 
                                   <strong>{item.product_name}</strong>
+
                                   <span>
                                     {item.size} / {item.color}
                                   </span>
+
                                   <span>× {item.quantity}</span>
+
                                   <b>
-                                    EGP {Number(item.price).toLocaleString()}
+                                    EGP{" "}
+                                    {Number(item.price).toLocaleString()}
                                   </b>
                                 </div>
                               );
                             })
                           )}
+                        </div>
+
+                        {/* PRINT INVOICE BUTTON */}
+                        <div className="admin-invoice-action">
+                          <button
+                            type="button"
+                            className="admin-print-invoice-btn"
+                            onClick={() => printInvoice(order, items)}
+                          >
+                            PRINT INVOICE ↗
+                          </button>
                         </div>
 
                         <div className="admin-order-controls">
@@ -895,7 +1204,10 @@ function Admin() {
                             <select
                               value={order.status || "pending"}
                               onChange={(e) =>
-                                updateOrderStatus(order.id, e.target.value)
+                                updateOrderStatus(
+                                  order.id,
+                                  e.target.value
+                                )
                               }
                             >
                               <option value="pending">Pending</option>
@@ -911,7 +1223,10 @@ function Admin() {
                             <select
                               value={order.payment_status || "pending"}
                               onChange={(e) =>
-                                updatePaymentStatus(order.id, e.target.value)
+                                updatePaymentStatus(
+                                  order.id,
+                                  e.target.value
+                                )
                               }
                             >
                               <option value="pending">Pending</option>
@@ -954,11 +1269,17 @@ function Admin() {
                   <div>
                     <span>PRODUCT EDITOR</span>
                     <h3>
-                      {editingProduct ? "Edit Product" : "Add New Product"}
+                      {editingProduct
+                        ? "Edit Product"
+                        : "Add New Product"}
                     </h3>
                   </div>
+
                   {editingProduct && (
-                    <button type="button" onClick={startNewProduct}>
+                    <button
+                      type="button"
+                      onClick={startNewProduct}
+                    >
                       CANCEL
                     </button>
                   )}
@@ -1086,7 +1407,9 @@ function Admin() {
                     <span></span>
                     <div>
                       <strong>Product is active</strong>
-                      <small>Visible to customers in the store</small>
+                      <small>
+                        Visible to customers in the store
+                      </small>
                     </div>
                   </label>
 
@@ -1117,7 +1440,10 @@ function Admin() {
               ) : (
                 <div className="admin-products-grid">
                   {filteredProducts.map((product) => (
-                    <article className="admin-product-card" key={product.id}>
+                    <article
+                      className="admin-product-card"
+                      key={product.id}
+                    >
                       <div className="admin-product-image">
                         {product.image_url ? (
                           <img
@@ -1128,7 +1454,9 @@ function Admin() {
                             }}
                           />
                         ) : (
-                          <div className="admin-no-image">ALTMAX.</div>
+                          <div className="admin-no-image">
+                            ALTMAX.
+                          </div>
                         )}
 
                         <span
@@ -1145,13 +1473,17 @@ function Admin() {
                       <div className="admin-product-details">
                         <span>{product.category}</span>
                         <h3>{product.name}</h3>
+
                         <strong>
                           EGP {Number(product.price).toLocaleString()}
                         </strong>
+
                         <p>Stock: {product.stock} units</p>
 
                         <div className="admin-product-actions">
-                          <button onClick={() => editProduct(product)}>
+                          <button
+                            onClick={() => editProduct(product)}
+                          >
                             EDIT
                           </button>
 
