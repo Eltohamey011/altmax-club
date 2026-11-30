@@ -766,18 +766,33 @@ function Admin() {
     }
   }
 
+  // UPDATE ORDER STATUS WITH AUTOMATIC STOCK MANAGEMENT
   async function updateOrderStatus(id, status) {
-    const { error } = await supabase
-      .from("orders")
-      .update({ status })
-      .eq("id", id);
+    const { error } = await supabase.rpc(
+      "update_order_status_with_stock",
+      {
+        p_order_id: id,
+        p_new_status: status,
+      }
+    );
 
     if (error) {
-      alert("Unable to update order status.");
+      console.error("Order status update error:", error);
+
+      alert(
+        "Unable to update order status:\n" + error.message
+      );
+
+      await loadOrders();
+      await loadProducts();
       return;
     }
 
-    await loadOrders();
+    // تحديث الطلبات والمخزون بعد نجاح العملية
+    await Promise.all([
+      loadOrders(),
+      loadProducts(),
+    ]);
   }
 
   async function updatePaymentStatus(id, payment_status) {
