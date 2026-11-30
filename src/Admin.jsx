@@ -649,41 +649,72 @@ function Admin() {
   // ORDER PRICING
 
   function getOrderPricing(order, items) {
-    const calculatedSubtotal = items.reduce(
-      (sum, item) =>
-        sum + Number(item.price) * Number(item.quantity),
-      0
+  const calculatedSubtotal = items.reduce(
+    (sum, item) =>
+      sum + Number(item.price) * Number(item.quantity),
+    0
+  );
+
+  const originalSubtotal = items.reduce((sum, item) => {
+    const originalPrice =
+      item.original_price !== null &&
+      item.original_price !== undefined
+        ? Number(item.original_price)
+        : Number(item.price);
+
+    return sum + originalPrice * Number(item.quantity);
+  }, 0);
+
+  const calculatedFlashSaleDiscount = items.reduce((sum, item) => {
+    const originalPrice =
+      item.original_price !== null &&
+      item.original_price !== undefined
+        ? Number(item.original_price)
+        : Number(item.price);
+
+    return (
+      sum +
+      Math.max(0, originalPrice - Number(item.price)) *
+        Number(item.quantity)
     );
+  }, 0);
 
-    const subtotal =
-      order.subtotal !== null && order.subtotal !== undefined
-        ? Number(order.subtotal)
-        : calculatedSubtotal;
+  const subtotal =
+    order.subtotal !== null && order.subtotal !== undefined
+      ? Number(order.subtotal)
+      : calculatedSubtotal;
 
-    const total = Number(order.total) || 0;
+  const flashSaleDiscount =
+    order.flash_sale_discount !== null &&
+    order.flash_sale_discount !== undefined
+      ? Number(order.flash_sale_discount)
+      : calculatedFlashSaleDiscount;
 
-    const discountAmount =
-      order.discount_amount !== null &&
-      order.discount_amount !== undefined
-        ? Number(order.discount_amount)
-        : Math.max(0, subtotal - total);
+  const total = Number(order.total) || 0;
 
-    const discountPercent =
-      order.discount_percent !== null &&
-      order.discount_percent !== undefined
-        ? Number(order.discount_percent)
-        : subtotal > 0
-        ? (discountAmount / subtotal) * 100
-        : 0;
+  const discountAmount =
+    order.discount_amount !== null &&
+    order.discount_amount !== undefined
+      ? Number(order.discount_amount)
+      : Math.max(0, subtotal - total);
 
-    return {
-      subtotal,
-      discountPercent,
-      discountAmount,
-      total,
-    };
-  }
+  const discountPercent =
+    order.discount_percent !== null &&
+    order.discount_percent !== undefined
+      ? Number(order.discount_percent)
+      : subtotal > 0
+      ? (discountAmount / subtotal) * 100
+      : 0;
 
+  return {
+    originalSubtotal,
+    subtotal,
+    flashSaleDiscount,
+    discountPercent,
+    discountAmount,
+    total,
+  };
+}
   // DASHBOARD ANALYTICS
 
   const deliveredOrders = orders.filter(
@@ -958,7 +989,12 @@ function Admin() {
 
         <div class="price-summary">
           <div class="price-row">
-            <span>Subtotal</span>
+            <span>Original Subtotal</span>
+            <strong>EGP ${pricing.originalSubtotal.toFixed(2)}</strong>
+          </div>
+          ${pricing.flashSaleDiscount > 0 ? `<div class="price-row discount-row"><span>Flash Sale Savings</span><strong>- EGP ${pricing.flashSaleDiscount.toFixed(2)}</strong></div>` : ""}
+          <div class="price-row">
+            <span>Subtotal After Flash Sale</span>
             <strong>EGP ${pricing.subtotal.toFixed(2)}</strong>
           </div>
           <div class="price-row discount-row">
@@ -1200,32 +1236,25 @@ function Admin() {
       doc.setTextColor(0, 0, 0);
 
       doc.text(
-        `Subtotal: EGP ${pricing.subtotal.toFixed(2)}`,
-        pageWidth - 14,
-        finalY + 8,
-        { align: "right" }
+        `Original Subtotal: EGP ${pricing.originalSubtotal.toFixed(2)}`,
+        pageWidth - 14, finalY + 8, { align: "right" }
       );
-
+      if (pricing.flashSaleDiscount > 0) {
+        doc.setTextColor(220, 38, 38);
+        doc.text(`Flash Sale Savings: - EGP ${pricing.flashSaleDiscount.toFixed(2)}`,
+          pageWidth - 14, finalY + 16, { align: "right" });
+      }
+      doc.setTextColor(0, 0, 0);
+      doc.text(`Subtotal After Flash Sale: EGP ${pricing.subtotal.toFixed(2)}`,
+        pageWidth - 14, finalY + 24, { align: "right" });
       doc.setTextColor(22, 128, 60);
-
-      doc.text(
-        `Bundle Discount (${pricing.discountPercent.toFixed(2)}%): - EGP ${pricing.discountAmount.toFixed(2)}`,
-        pageWidth - 14,
-        finalY + 16,
-        { align: "right" }
-      );
-
-      let totalLineY = finalY + 28;
-
+      doc.text(`Bundle Discount (${pricing.discountPercent.toFixed(2)}%): - EGP ${pricing.discountAmount.toFixed(2)}`,
+        pageWidth - 14, finalY + 32, { align: "right" });
+      let totalLineY = finalY + 44;
       if (Number(order.coupon_discount_amount) > 0) {
-        doc.text(
-          `Coupon (${String(order.coupon_code || "")}): - EGP ${Number(order.coupon_discount_amount).toFixed(2)}`,
-          pageWidth - 14,
-          finalY + 24,
-          { align: "right" }
-        );
-
-        totalLineY = finalY + 36;
+        doc.text(`Coupon (${String(order.coupon_code || "")}): - EGP ${Number(order.coupon_discount_amount).toFixed(2)}`,
+          pageWidth - 14, finalY + 40, { align: "right" });
+        totalLineY = finalY + 52;
       }
 
       doc.setTextColor(0, 0, 0);
@@ -2504,34 +2533,28 @@ function Admin() {
 
                         <div className="admin-order-items">
                           <span>ORDER ITEMS</span>
-
                           {items.length === 0 ? (
                             <p>No item details available.</p>
                           ) : (
                             items.map((item) => {
                               const imageUrl = getOrderItemImage(item);
-
+                              const hasFlashSale = item.original_price != null && Number(item.original_price) > Number(item.price);
                               return (
                                 <div className="admin-item-row" key={item.id}>
                                   {imageUrl ? (
-                                    <img
-                                      className="admin-order-product-image"
-                                      src={imageUrl}
-                                      alt={item.product_name}
-                                      onError={(e) => {
-                                        e.currentTarget.style.display = "none";
-                                      }}
-                                    />
+                                    <img className="admin-order-product-image" src={imageUrl} alt={item.product_name}
+                                      onError={(e) => { e.currentTarget.style.display = "none"; }} />
                                   ) : (
-                                    <div className="admin-order-product-placeholder">
-                                      ALTMAX
-                                    </div>
+                                    <div className="admin-order-product-placeholder">ALTMAX</div>
                                   )}
-
                                   <strong>{item.product_name}</strong>
                                   <span>{item.size} / {item.color}</span>
                                   <span>× {item.quantity}</span>
-                                  <b>{formatMoney(item.price)}</b>
+                                  <div className="admin-item-prices">
+                                    {hasFlashSale && <del>{formatMoney(item.original_price)}</del>}
+                                    <b>{formatMoney(item.price)}</b>
+                                    {hasFlashSale && <small>FLASH SALE</small>}
+                                  </div>
                                 </div>
                               );
                             })
@@ -2548,7 +2571,17 @@ function Admin() {
                           }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px" }}>
-                            <span>Subtotal</span>
+                            <span>Original Subtotal</span>
+                            <strong>{formatMoney(pricing.originalSubtotal)}</strong>
+                          </div>
+                          {pricing.flashSaleDiscount > 0 && (
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px", color: "#dc2626" }}>
+                              <span>Flash Sale Savings</span>
+                              <strong>- {formatMoney(pricing.flashSaleDiscount)}</strong>
+                            </div>
+                          )}
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px" }}>
+                            <span>Subtotal After Flash Sale</span>
                             <strong>{formatMoney(pricing.subtotal)}</strong>
                           </div>
 

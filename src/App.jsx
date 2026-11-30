@@ -4,11 +4,43 @@ import { Turnstile } from "@marsidev/react-turnstile";
 import Admin from "./Admin";
 import "./App.css";
 
+// حساب سعر Flash Sale والتحقق من صلاحية العرض
+function getActiveSalePrice(product, currentTime = Date.now()) {
+  const originalPrice = Number(product?.price);
+  const salePrice = Number(product?.sale_price);
+
+  const saleEnd = product?.sale_end_at
+    ? new Date(product.sale_end_at).getTime()
+    : 0;
+
+  if (
+    Number.isFinite(salePrice) &&
+    salePrice > 0 &&
+    salePrice < originalPrice &&
+    saleEnd > currentTime
+  ) {
+    return salePrice;
+  }
+
+  return originalPrice;
+}
+
 function App() {
   const [language, setLanguage] = useState("EN");
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
+
+  // تحديث الوقت لمتابعة انتهاء Flash Sale تلقائيًا
+  const [currentTime, setCurrentTime] = useState(Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 10000);
+
+    return () => clearInterval(timer);
+  }, []);
 
   // PRODUCT IMAGE GALLERY
   const [selectedProductImages, setSelectedProductImages] = useState({});
@@ -536,11 +568,14 @@ function App() {
     0
   );
 
+  // حساب المجموع باستخدام سعر Flash Sale الفعّال
   const subtotal = Number(
     cart
       .reduce(
         (sum, item) =>
-          sum + Number(item.price) * Number(item.quantity || 1),
+          sum +
+          getActiveSalePrice(item, currentTime) *
+            Number(item.quantity || 1),
         0
       )
       .toFixed(2)
@@ -577,8 +612,7 @@ function App() {
       totalAfterBundle - couponDiscountAmount
     ).toFixed(2)
   );
-
-  // تطبيق الكوبون
+    // تطبيق الكوبون
   async function applyCoupon() {
     const code = couponInput.trim().toUpperCase();
 
@@ -650,6 +684,7 @@ function App() {
     setCouponMessage("");
   }
 
+  // إضافة المنتج للسلة
   function addToCart(product) {
     const options = selectedOptions[product.id] || {};
 
@@ -1277,8 +1312,7 @@ function App() {
             </a>
           </section>
         )}
-
-        {/* PRODUCTS */}
+                {/* PRODUCTS */}
         <section className="products-section" id="shop">
           <div className="section-heading">
             <p>{t.collection}</p>
@@ -1328,6 +1362,13 @@ function App() {
                 productImages[0] ||
                 "";
 
+              const activeSalePrice = getActiveSalePrice(
+                product,
+                currentTime
+              );
+
+              const isOnSale = activeSalePrice < Number(product.price);
+
               return (
                 <div className="product-card" key={product.id}>
                   <div className="product-image">
@@ -1352,6 +1393,12 @@ function App() {
                       <span className="product-label">
                         ALTMAX CLUB
                       </span>
+
+                      {isOnSale && (
+                        <span className="flash-sale-badge">
+                          FLASH SALE
+                        </span>
+                      )}
                     </button>
                   </div>
 
@@ -1387,7 +1434,21 @@ function App() {
                     <h3>{product.name}</h3>
 
                     <div className="product-price">
-                      EGP {product.price}
+                      {isOnSale ? (
+                        <div className="flash-sale-prices">
+                          <span className="flash-sale-old-price">
+                            EGP {Number(product.price).toLocaleString("en-EG")}
+                          </span>
+
+                          <strong className="flash-sale-new-price">
+                            EGP {activeSalePrice.toLocaleString("en-EG")}
+                          </strong>
+                        </div>
+                      ) : (
+                        <span>
+                          EGP {Number(product.price).toLocaleString("en-EG")}
+                        </span>
+                      )}
                     </div>
 
                     <div className="product-options">
@@ -1458,26 +1519,50 @@ function App() {
             <p className="empty-cart">{t.emptyCart}</p>
           ) : (
             <>
-              {cart.map((item) => (
-                <div className="cart-item" key={item.cartId}>
-                  <div>
-                    <h3>{item.name}</h3>
+              {cart.map((item) => {
+                const currentItemPrice = getActiveSalePrice(
+                  item,
+                  currentTime
+                );
 
-                    <p>
-                      {t.size}: {item.selectedSize} | {t.color}:{" "}
-                      {item.selectedColor}
-                    </p>
+                const itemIsOnSale =
+                  currentItemPrice < Number(item.price);
 
-                    <strong>EGP {item.price}</strong>
+                return (
+                  <div className="cart-item" key={item.cartId}>
+                    <div>
+                      <h3>{item.name}</h3>
+
+                      <p>
+                        {t.size}: {item.selectedSize} | {t.color}:{" "}
+                        {item.selectedColor}
+                      </p>
+
+                      {itemIsOnSale ? (
+                        <div className="flash-sale-prices">
+                          <span className="flash-sale-old-price">
+                            EGP {Number(item.price).toLocaleString("en-EG")}
+                          </span>
+
+                          <strong className="flash-sale-new-price">
+                            EGP {currentItemPrice.toLocaleString("en-EG")}
+                          </strong>
+                        </div>
+                      ) : (
+                        <strong>
+                          EGP {currentItemPrice.toLocaleString("en-EG")}
+                        </strong>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={() => removeFromCart(item.cartId)}
+                    >
+                      {t.remove}
+                    </button>
                   </div>
-
-                  <button
-                    onClick={() => removeFromCart(item.cartId)}
-                  >
-                    {t.remove}
-                  </button>
-                </div>
-              ))}
+                );
+              })}
 
               <div className="cart-total">
                 <h3>
