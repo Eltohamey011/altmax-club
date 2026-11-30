@@ -39,6 +39,13 @@ function App() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileKey, setTurnstileKey] = useState(0);
 
+  // Coupon states
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCouponCode, setAppliedCouponCode] = useState("");
+  const [couponDiscountPercent, setCouponDiscountPercent] = useState(0);
+  const [couponMessage, setCouponMessage] = useState("");
+  const [couponLoading, setCouponLoading] = useState(false);
+
   const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
   const isArabic = language === "AR";
@@ -117,7 +124,20 @@ function App() {
 
     subtotal: isArabic ? "المجموع قبل الخصم" : "SUBTOTAL",
     bundleDiscount: isArabic ? "خصم العروض" : "BUNDLE DISCOUNT",
+    couponDiscount: isArabic ? "خصم الكوبون" : "COUPON DISCOUNT",
     total: isArabic ? "الإجمالي النهائي" : "TOTAL",
+
+    couponTitle: isArabic ? "لديك كود خصم؟" : "HAVE A PROMO CODE?",
+    couponPlaceholder: isArabic ? "أدخل كود الخصم" : "ENTER PROMO CODE",
+    applyCoupon: isArabic ? "تطبيق" : "APPLY",
+    removeCoupon: isArabic ? "إزالة الكوبون" : "REMOVE COUPON",
+    applyingCoupon: isArabic ? "جاري التحقق..." : "CHECKING...",
+    couponApplied: isArabic ? "تم تطبيق الكوبون بنجاح!" : "COUPON APPLIED SUCCESSFULLY!",
+    couponEmpty: isArabic ? "أدخل كود الخصم أولاً." : "PLEASE ENTER A COUPON CODE.",
+    couponInvalid: isArabic ? "كود الخصم غير صحيح." : "Invalid coupon code.",
+    couponInactive: isArabic ? "كود الخصم غير نشط." : "This coupon is inactive.",
+    couponExpired: isArabic ? "انتهت صلاحية الكوبون." : "This coupon has expired.",
+    couponLimit: isArabic ? "تم الوصول إلى الحد الأقصى لاستخدام الكوبون." : "Coupon usage limit reached.",
 
     unlocked: isArabic
       ? "مبروك! حصلت على خصم"
@@ -514,9 +534,97 @@ function App() {
     ((subtotal * discountPercent) / 100).toFixed(2)
   );
 
-  const total = Number(
+  const totalAfterBundle = Number(
     (subtotal - discountAmount).toFixed(2)
   );
+
+  const couponDiscountAmount = appliedCouponCode
+    ? Number(
+        (
+          (totalAfterBundle * couponDiscountPercent) /
+          100
+        ).toFixed(2)
+      )
+    : 0;
+
+  const total = Number(
+    Math.max(
+      0,
+      totalAfterBundle - couponDiscountAmount
+    ).toFixed(2)
+  );
+
+  // تطبيق الكوبون
+  async function applyCoupon() {
+    const code = couponInput.trim().toUpperCase();
+
+    if (!code) {
+      setCouponMessage(t.couponEmpty);
+      return;
+    }
+
+    if (couponLoading) return;
+
+    try {
+      setCouponLoading(true);
+      setCouponMessage("");
+
+      const { data, error } = await supabase.rpc(
+        "check_coupon",
+        {
+          p_code: code,
+        }
+      );
+
+      if (error) {
+        throw error;
+      }
+
+      const percentage = Number(data);
+
+      if (
+        !Number.isFinite(percentage) ||
+        percentage <= 0 ||
+        percentage > 100
+      ) {
+        throw new Error(t.couponInvalid);
+      }
+
+      setAppliedCouponCode(code);
+      setCouponDiscountPercent(percentage);
+      setCouponInput(code);
+      setCouponMessage(
+        `${t.couponApplied} ${percentage}%`
+      );
+    } catch (error) {
+      console.error("Coupon validation error:", error);
+
+      const message = error.message || "";
+
+      if (message.toLowerCase().includes("inactive")) {
+        setCouponMessage(t.couponInactive);
+      } else if (message.toLowerCase().includes("expired")) {
+        setCouponMessage(t.couponExpired);
+      } else if (message.toLowerCase().includes("limit")) {
+        setCouponMessage(t.couponLimit);
+      } else {
+        setCouponMessage(t.couponInvalid);
+      }
+
+      setAppliedCouponCode("");
+      setCouponDiscountPercent(0);
+    } finally {
+      setCouponLoading(false);
+    }
+  }
+
+  // إزالة الكوبون
+  function removeCoupon() {
+    setAppliedCouponCode("");
+    setCouponDiscountPercent(0);
+    setCouponInput("");
+    setCouponMessage("");
+  }
 
   function addToCart(product) {
     const options = selectedOptions[product.id] || {};
@@ -622,6 +730,7 @@ function App() {
             },
             items: orderItems,
             turnstileToken,
+            couponCode: appliedCouponCode || null,
           },
         }
       );
@@ -649,6 +758,8 @@ function App() {
       setOrderSubmitted(true);
       setCart([]);
       setCheckoutOpen(false);
+
+      removeCoupon();
 
       if (user) {
         fetchMyOrders(user.id);
@@ -972,6 +1083,19 @@ function App() {
                           </div>
                         )}
 
+                        {Number(order.coupon_discount_amount) > 0 && (
+                          <div className="account-order-discount">
+                            {t.couponDiscount}
+                            {order.coupon_code
+                              ? ` (${order.coupon_code})`
+                              : ""}
+                            : - EGP{" "}
+                            {Number(
+                              order.coupon_discount_amount
+                            ).toLocaleString("en-EG")}
+                          </div>
+                        )}
+
                         {order.items?.length > 0 && (
                           <div className="account-order-items">
                             {order.items.map((item) => (
@@ -983,7 +1107,6 @@ function App() {
                           </div>
                         )}
 
-                        {/* زر إلغاء الطلب يظهر للطلبات المعلقة فقط */}
                         {order.status === "pending" && (
                           <button
                             type="button"
@@ -1255,23 +1378,75 @@ function App() {
                 </h3>
 
                 {discountPercent > 0 && (
-                  <>
-                    <p>
-                      {t.bundleDiscount} ({discountPercent}%): - EGP{" "}
-                      {discountAmount.toLocaleString("en-EG")}
+                  <p>
+                    {t.bundleDiscount} ({discountPercent}%): - EGP{" "}
+                    {discountAmount.toLocaleString("en-EG")}
+                  </p>
+                )}
+
+                {/* COUPON INPUT */}
+                <div className="coupon-box">
+                  <h3>{t.couponTitle}</h3>
+
+                  {!appliedCouponCode ? (
+                    <div className="coupon-input-row">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => {
+                          setCouponInput(e.target.value.toUpperCase());
+                          setCouponMessage("");
+                        }}
+                        placeholder={t.couponPlaceholder}
+                        maxLength={50}
+                        disabled={couponLoading}
+                      />
+
+                      <button
+                        type="button"
+                        onClick={applyCoupon}
+                        disabled={couponLoading}
+                      >
+                        {couponLoading
+                          ? t.applyingCoupon
+                          : t.applyCoupon}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="coupon-applied">
+                      <div>
+                        <strong>{appliedCouponCode}</strong>
+                        <span>
+                          {couponDiscountPercent}% {t.discount}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={removeCoupon}
+                      >
+                        {t.removeCoupon}
+                      </button>
+                    </div>
+                  )}
+
+                  {couponMessage && (
+                    <p className="coupon-message">
+                      {couponMessage}
                     </p>
+                  )}
+                </div>
 
-                    <h3>
-                      {t.total}: EGP {total.toLocaleString("en-EG")}
-                    </h3>
-                  </>
+                {appliedCouponCode && (
+                  <p>
+                    {t.couponDiscount} ({couponDiscountPercent}%): - EGP{" "}
+                    {couponDiscountAmount.toLocaleString("en-EG")}
+                  </p>
                 )}
 
-                {discountPercent === 0 && (
-                  <h3>
-                    {t.total}: EGP {total.toLocaleString("en-EG")}
-                  </h3>
-                )}
+                <h3>
+                  {t.total}: EGP {total.toLocaleString("en-EG")}
+                </h3>
 
                 {bundleOffers.length > 0 && (
                   <p>
@@ -1441,6 +1616,13 @@ function App() {
                   <p>
                     {t.bundleDiscount} ({discountPercent}%): - EGP{" "}
                     {discountAmount.toLocaleString("en-EG")}
+                  </p>
+                )}
+
+                {appliedCouponCode && (
+                  <p>
+                    {t.couponDiscount} ({appliedCouponCode} - {couponDiscountPercent}%): - EGP{" "}
+                    {couponDiscountAmount.toLocaleString("en-EG")}
                   </p>
                 )}
 
