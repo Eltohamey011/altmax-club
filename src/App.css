@@ -2005,193 +2005,239 @@ footer p {
     font-size: 16px;
   }
 }
-/* ==================================
-   ALTMAX CLUB — SUPPORT BAR
-================================== */
+/* =========================================
+   ALTMAX CLUB — PREMIUM NAVBAR SUPPORT
+========================================= */
 
-.support-bar {
+.nav-support-wrapper {
   position: relative;
-  z-index: 100;
-  min-height: 42px;
-  padding: 0 7%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  background: #111;
-  border-bottom: 1px solid #292929;
+  height: 100%;
 }
 
-.support-bar-inner {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 18px;
-}
+/* SUPPORT BUTTON */
 
-.support-caption {
-  color: #777;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1.5px;
-}
-
-.support-menu-wrapper {
-  position: relative;
-}
-
-.support-toggle {
-  display: flex;
+.nav-support-toggle {
+  display: inline-flex;
   align-items: center;
   gap: 9px;
-  padding: 9px 13px;
-  background: transparent;
-  color: #fff;
-  border: 1px solid #444;
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 1.2px;
+  padding: 10px 0 !important;
+  background: transparent !important;
+  color: #aaa !important;
+  border: none !important;
+  font-family: inherit;
+  font-size: inherit !important;
+  font-weight: 700;
+  letter-spacing: inherit !important;
   cursor: pointer;
-  transition: 0.3s ease;
+  transition: color 0.25s ease;
 }
 
-.support-toggle:hover,
-.support-toggle.active {
-  background: #fff;
-  color: #000;
-  border-color: #fff;
+.nav-support-toggle:hover,
+.nav-support-toggle.active {
+  color: #fff !important;
 }
 
-.support-icon {
-  font-size: 12px;
-}
-
-.support-arrow {
-  font-size: 14px;
-}
-
-.support-dropdown {
+.nav-support-toggle::after {
+  content: "";
   position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  width: 245px;
-  padding: 7px;
-  background: #111;
-  border: 1px solid #383838;
-  box-shadow: 0 15px 40px rgba(0, 0, 0, 0.7);
-  animation: supportDropdownIn 0.2s ease;
+  bottom: 2px;
+  left: 0;
+  width: 0;
+  height: 1px;
+  background: #fff;
+  transition: width 0.3s ease;
 }
 
-@keyframes supportDropdownIn {
+.nav-support-toggle:hover::after,
+.nav-support-toggle.active::after {
+  width: 100%;
+}
+
+.nav-support-toggle .support-arrow {
+  display: inline-block;
+  font-size: 11px;
+  color: #777;
+  transition: transform 0.3s ease, color 0.3s ease;
+}
+
+.nav-support-toggle.active .support-arrow {
+  color: #fff;
+  transform: rotate(45deg);
+}
+
+/* DROPDOWN */
+
+.nav-support-wrapper .support-dropdown {
+  position: absolute;
+  top: calc(100% + 17px);
+  right: -18px;
+  width: 270px;
+  padding: 8px;
+  background: linear-gradient(145deg, #171717, #0b0b0b);
+  border: 1px solid #333;
+  box-shadow:
+    0 20px 55px rgba(0, 0, 0, 0.8),
+    0 0 25px rgba(255, 255, 255, 0.025);
+  z-index: 9999;
+  animation: altmaxSupportIn 0.25s ease forwards;
+  transform-origin: top right;
+}
+
+@keyframes altmaxSupportIn {
   from {
     opacity: 0;
-    transform: translateY(-7px);
+    transform: translateY(-8px) scale(0.97);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
-.support-dropdown a {
+/* DROPDOWN LINKS */
+
+.nav-support-wrapper .support-dropdown a {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 13px 10px;
+  gap: 13px;
+  padding: 15px 12px;
   color: #fff;
-  text-decoration: none;
-  transition: 0.25s ease;
+  transition: background 0.25s ease;
 }
 
-.support-dropdown a + a {
+.nav-support-wrapper .support-dropdown a + a {
   border-top: 1px solid #292929;
 }
 
-.support-dropdown a:hover {
+.nav-support-wrapper .support-dropdown a:hover {
   background: #202020;
 }
 
-.support-link-icon {
-  width: 35px;
-  height: 35px;
+/* ICON BOX */
+
+.nav-support-wrapper .support-link-icon {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #242424;
+  background: #202020;
   border: 1px solid #383838;
-  font-size: 19px;
+  color: #fff;
+  font-size: 20px;
+  transition:
+    background 0.25s ease,
+    border-color 0.25s ease,
+    transform 0.25s ease;
 }
 
-.support-dropdown a > span:nth-child(2) {
+.nav-support-wrapper .support-dropdown a:hover .support-link-icon {
+  background: #303030;
+  border-color: #666;
+  transform: translateY(-2px);
+}
+
+/* TEXT */
+
+.nav-support-wrapper .support-dropdown a > span:nth-child(2) {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
-.support-dropdown strong {
-  font-size: 11px;
-  font-weight: 900;
+.nav-support-wrapper .support-dropdown strong {
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
 }
 
-.support-dropdown small {
-  color: #888;
-  font-size: 9px;
-}
-
-.support-external {
+.nav-support-wrapper .support-dropdown small {
   color: #777;
-  font-size: 14px;
+  font-size: 10px;
+  letter-spacing: 0.3px;
 }
 
-.app[dir="rtl"] .support-dropdown {
-  right: auto;
-  left: 0;
+/* EXTERNAL LINK ICON */
+
+.nav-support-wrapper .support-external {
+  color: #666;
+  font-size: 15px;
+  transition: color 0.25s ease, transform 0.25s ease;
 }
+
+.nav-support-wrapper .support-dropdown a:hover .support-external {
+  color: #fff;
+  transform: translate(2px, -2px);
+}
+
+/* RTL */
+
+.app[dir="rtl"] .nav-support-wrapper .support-dropdown {
+  right: auto;
+  left: -18px;
+  transform-origin: top left;
+}
+
+.app[dir="rtl"] .nav-support-toggle::after {
+  left: auto;
+  right: 0;
+}
+
+/* TABLET */
+
+@media (max-width: 900px) {
+  .navbar nav {
+    gap: 15px;
+  }
+}
+
+/* MOBILE */
 
 @media (max-width: 700px) {
-  .support-bar {
-    padding: 0 5%;
-    min-height: 40px;
+  .nav-support-wrapper {
+    position: relative;
   }
 
-  .support-bar-inner {
-    gap: 10px;
+  .nav-support-toggle {
+    padding: 7px 0 !important;
+    font-size: 9px !important;
+    gap: 5px;
   }
 
-  .support-caption {
-    font-size: 8px;
+  .nav-support-toggle .support-arrow {
+    font-size: 10px;
   }
 
-  .support-toggle {
-    padding: 8px 10px;
-    font-size: 8px;
+  .nav-support-wrapper .support-dropdown {
+    top: calc(100% + 12px);
+    right: -10px;
+    width: 245px;
   }
 
-  .support-dropdown {
-    width: 220px;
+  .app[dir="rtl"] .nav-support-wrapper .support-dropdown {
+    right: auto;
+    left: -10px;
+  }
+
+  .nav-support-wrapper .support-dropdown a {
+    padding: 13px 10px;
   }
 }
-/* SUPPORT INSIDE NAVBAR */
 
-.nav-support-wrapper {
-  display: inline-flex;
-  align-items: center;
-}
+@media (max-width: 380px) {
+  .navbar nav {
+    gap: 12px;
+  }
 
-.nav-support-wrapper .support-toggle {
-  padding: 7px 10px;
-  font-family: inherit;
-  cursor: pointer;
-  font-size: inherit;
-}
-
-.nav-support-wrapper .support-dropdown {
-  z-index: 9999;
-  top: calc(100% + 15px);
-}
-
-.navbar {
-  position: relative;
-  z-index: 1000;
+  .nav-support-wrapper .support-dropdown {
+    width: 225px;
+  }
 }
