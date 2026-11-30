@@ -20,6 +20,11 @@ function Admin() {
   const [editingProduct, setEditingProduct] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [newOrdersOnly, setNewOrdersOnly] = useState(false);
+
+  // Notifications
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifications, setShowNotifications] = useState(false);
 
   const emptyProduct = {
     name: "",
@@ -49,6 +54,61 @@ function Admin() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  // Listen for new orders in real time
+  useEffect(() => {
+    if (!isAdmin) return;
+
+    const channel = supabase
+      .channel("altmax-new-orders")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "orders",
+        },
+        (payload) => {
+          const newOrder = payload.new;
+
+          setOrders((current) => {
+            if (current.some((order) => order.id === newOrder.id)) {
+              return current;
+            }
+
+            return [newOrder, ...current];
+          });
+
+          setNotifications((current) => [
+            {
+              id: newOrder.id,
+              name: newOrder.customer_name,
+              total: newOrder.total,
+              created_at: newOrder.created_at,
+            },
+            ...current,
+          ]);
+
+          if (
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            new Notification("ALTMAX CLUB - New Order!", {
+              body: `New order from ${newOrder.customer_name} | EGP ${newOrder.total}`,
+            });
+          }
+
+          loadOrderItems();
+        }
+      )
+      .subscribe((status) => {
+        console.log("Orders realtime status:", status);
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isAdmin]);
 
   async function checkSession() {
     setLoading(true);
@@ -114,6 +174,7 @@ function Admin() {
     setOrders([]);
     setProducts([]);
     setOrderItems([]);
+    setNotifications([]);
   }
 
   async function loadOrders() {
@@ -194,6 +255,33 @@ function Admin() {
     }
 
     await loadOrders();
+  }
+
+  async function enableBrowserNotifications() {
+    if (!("Notification" in window)) {
+      alert("Your browser does not support notifications.");
+      return;
+    }
+
+    if (Notification.permission === "granted") {
+      alert("Browser notifications are already enabled.");
+      return;
+    }
+
+    if (Notification.permission === "denied") {
+      alert(
+        "Notifications are blocked. Please allow them from your browser site settings."
+      );
+      return;
+    }
+
+    const permission = await Notification.requestPermission();
+
+    if (permission === "granted") {
+      alert("Browser notifications enabled successfully.");
+    } else {
+      alert("Notification permission was not granted.");
+    }
   }
 
   function updateProductForm(e) {
@@ -336,6 +424,7 @@ function Admin() {
     await loadProducts();
   }
 
+  // Orders filtering
   const filteredOrders = orders.filter((order) => {
     const term = search.toLowerCase().trim();
 
@@ -347,7 +436,10 @@ function Admin() {
     const matchesStatus =
       statusFilter === "all" || order.status === statusFilter;
 
-    return matchesSearch && matchesStatus;
+    const matchesNewOrders =
+      !newOrdersOnly || order.status === "pending";
+
+    return matchesSearch && matchesStatus && matchesNewOrders;
   });
 
   const filteredProducts = products.filter((product) =>
@@ -482,6 +574,69 @@ function Admin() {
           <div className="admin-topbar-right">
             <span className="admin-live-dot"></span>
             STORE MANAGEMENT
+
+            <div className="admin-notification-wrap">
+              <button
+                type="button"
+                className="admin-notification-button"
+                onClick={() => setShowNotifications((current) => !current)}
+                aria-label="Notifications"
+              >
+                ♢
+                {notifications.length > 0 && (
+                  <span className="admin-notification-count">
+                    {notifications.length > 99 ? "99+" : notifications.length}
+                  </span>
+                )}
+              </button>
+
+              {showNotifications && (
+                <div className="admin-notification-dropdown">
+                  <div className="admin-notification-heading">
+                    <strong>Notifications</strong>
+                    <button
+                      type="button"
+                      onClick={() => setNotifications([])}
+                    >
+                      CLEAR ALL
+                    </button>
+                  </div>
+
+                  {notifications.length === 0 ? (
+                    <div className="admin-notification-empty">
+                      No new notifications.
+                    </div>
+                  ) : (
+                    notifications.map((notification, index) => (
+                      <div
+                        className="admin-notification-item"
+                        key={`${notification.id}-${index}`}
+                      >
+                        <span className="admin-notification-dot"></span>
+                        <div>
+                          <strong>New order received!</strong>
+                          <p>
+                            {notification.name} — EGP{" "}
+                            {Number(notification.total).toLocaleString()}
+                          </p>
+                          <small>
+                            {formatDate(notification.created_at)}
+                          </small>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="admin-enable-notifications"
+              onClick={enableBrowserNotifications}
+            >
+              ENABLE ALERTS
+            </button>
           </div>
         </header>
 
@@ -565,6 +720,18 @@ function Admin() {
 
             <div className="admin-toolbar-actions">
               {section === "orders" && (
+                <label className="admin-new-orders-toggle">
+                  <input
+                    type="checkbox"
+                    checked={newOrdersOnly}
+                    onChange={(e) => setNewOrdersOnly(e.target.checked)}
+                  />
+                  <span className="admin-toggle-slider"></span>
+                  <strong>NEW ORDERS ONLY</strong>
+                </label>
+              )}
+
+              {section === "orders" && (
                 <select
                   className="admin-status-filter"
                   value={statusFilter}
@@ -609,8 +776,14 @@ function Admin() {
             <div className="admin-section">
               <div className="admin-section-heading">
                 <div>
-                  <h2>Recent Orders</h2>
-                  <p>View and manage customer orders.</p>
+                  <h2>
+                    {newOrdersOnly ? "New Orders Only" : "Recent Orders"}
+                  </h2>
+                  <p>
+                    {newOrdersOnly
+                      ? "Showing pending orders only."
+                      : "View and manage customer orders."}
+                  </p>
                 </div>
                 <span>{filteredOrders.length} ORDERS</span>
               </div>
@@ -619,7 +792,11 @@ function Admin() {
                 <div className="admin-empty">
                   <div>▤</div>
                   <h3>No orders found</h3>
-                  <p>Try another search or change the status filter.</p>
+                  <p>
+                    {newOrdersOnly
+                      ? "There are no pending orders right now."
+                      : "Try another search or change the status filter."}
+                  </p>
                 </div>
               ) : (
                 <div className="admin-orders-list">
@@ -656,7 +833,9 @@ function Admin() {
                           <div>
                             <span>LOCATION</span>
                             <strong>
-                              {[order.city, order.country].filter(Boolean).join(", ") || "—"}
+                              {[order.city, order.country]
+                                .filter(Boolean)
+                                .join(", ") || "—"}
                             </strong>
                           </div>
                           <div>
@@ -692,12 +871,14 @@ function Admin() {
                                     />
                                   ) : (
                                     <div className="admin-order-product-placeholder">
-                                      ALTMAX.
+                                      ALTMAX
                                     </div>
                                   )}
 
                                   <strong>{item.product_name}</strong>
-                                  <span>{item.size} / {item.color}</span>
+                                  <span>
+                                    {item.size} / {item.color}
+                                  </span>
                                   <span>× {item.quantity}</span>
                                   <b>
                                     EGP {Number(item.price).toLocaleString()}
@@ -772,7 +953,9 @@ function Admin() {
                 <div className="admin-form-heading">
                   <div>
                     <span>PRODUCT EDITOR</span>
-                    <h3>{editingProduct ? "Edit Product" : "Add New Product"}</h3>
+                    <h3>
+                      {editingProduct ? "Edit Product" : "Add New Product"}
+                    </h3>
                   </div>
                   {editingProduct && (
                     <button type="button" onClick={startNewProduct}>
