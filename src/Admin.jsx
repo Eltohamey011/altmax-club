@@ -19,6 +19,7 @@ function Admin() {
   const [section, setSection] = useState("orders");
   const [editingProduct, setEditingProduct] = useState(null);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
   const emptyProduct = {
     name: "",
@@ -336,13 +337,17 @@ function Admin() {
   }
 
   const filteredOrders = orders.filter((order) => {
-    const term = search.toLowerCase();
+    const term = search.toLowerCase().trim();
 
-    return (
+    const matchesSearch =
       String(order.id).toLowerCase().includes(term) ||
       (order.customer_name || "").toLowerCase().includes(term) ||
-      (order.phone || "").toLowerCase().includes(term)
-    );
+      (order.phone || "").toLowerCase().includes(term);
+
+    const matchesStatus =
+      statusFilter === "all" || order.status === statusFilter;
+
+    return matchesSearch && matchesStatus;
   });
 
   const filteredProducts = products.filter((product) =>
@@ -559,10 +564,29 @@ function Admin() {
             </div>
 
             <div className="admin-toolbar-actions">
+              {section === "orders" && (
+                <select
+                  className="admin-status-filter"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">ALL STATUSES</option>
+                  <option value="pending">PENDING</option>
+                  <option value="processing">PROCESSING</option>
+                  <option value="shipped">SHIPPED</option>
+                  <option value="delivered">DELIVERED</option>
+                  <option value="cancelled">CANCELLED</option>
+                </select>
+              )}
+
               <div className="admin-search">
                 <span>⌕</span>
                 <input
-                  placeholder={section === "orders" ? "Search orders..." : "Search products..."}
+                  placeholder={
+                    section === "orders"
+                      ? "Search by order ID, name or phone..."
+                      : "Search products..."
+                  }
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -595,7 +619,7 @@ function Admin() {
                 <div className="admin-empty">
                   <div>▤</div>
                   <h3>No orders found</h3>
-                  <p>Customer orders will appear here.</p>
+                  <p>Try another search or change the status filter.</p>
                 </div>
               ) : (
                 <div className="admin-orders-list">
