@@ -10,6 +10,10 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
 
+  // PRODUCT IMAGE GALLERY
+  const [selectedProductImages, setSelectedProductImages] = useState({});
+  const [imagePreview, setImagePreview] = useState(null);
+
   const [user, setUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -232,12 +236,31 @@ function App() {
         }
 
         const formattedProducts = (productsResult.data || []).map(
-          (product) => ({
-            ...product,
-            image: product.image_url,
-            sizes: product.sizes || [],
-            colors: product.colors || [],
-          })
+          (product) => {
+            const imageUrls =
+              Array.isArray(product.image_urls) && product.image_urls.length > 0
+                ? product.image_urls.filter(Boolean)
+                : product.image_url
+                  ? [product.image_url]
+                  : [];
+
+            const mainImage = product.image_url || imageUrls[0] || "";
+
+            const galleryImages = mainImage
+              ? [
+                  mainImage,
+                  ...imageUrls.filter((url) => url !== mainImage),
+                ]
+              : imageUrls;
+
+            return {
+              ...product,
+              image: mainImage,
+              image_urls: galleryImages,
+              sizes: product.sizes || [],
+              colors: product.colors || [],
+            };
+          }
         );
 
         setProducts(formattedProducts);
@@ -481,11 +504,12 @@ function App() {
     }
   }
 
-  // إغلاق نافذة الحساب بزر Escape
+  // إغلاق النوافذ بزر Escape
   useEffect(() => {
     function handleEscape(e) {
       if (e.key === "Escape") {
         setAccountOpen(false);
+        setImagePreview(null);
       }
     }
 
@@ -1158,6 +1182,29 @@ function App() {
         </div>
       )}
 
+      {/* PRODUCT IMAGE PREVIEW */}
+      {imagePreview && (
+        <div
+          className="product-image-preview"
+          onClick={() => setImagePreview(null)}
+        >
+          <button
+            type="button"
+            className="product-image-preview-close"
+            onClick={() => setImagePreview(null)}
+            aria-label="Close image"
+          >
+            ✕
+          </button>
+
+          <img
+            src={imagePreview.src}
+            alt={imagePreview.name}
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+
       <main>
 
         {/* HERO */}
@@ -1269,74 +1316,134 @@ function App() {
             )}
 
           <div className="products-grid">
-            {filteredProducts.map((product) => (
-              <div className="product-card" key={product.id}>
-                <div className="product-image">
-                  <img src={product.image} alt={product.name} />
-                  <span className="product-label">ALTMAX CLUB</span>
-                </div>
+            {filteredProducts.map((product) => {
+              const productImages = Array.isArray(product.image_urls)
+                ? product.image_urls.filter(Boolean)
+                : product.image
+                  ? [product.image]
+                  : [];
 
-                <div className="product-info">
-                  <p>{product.category}</p>
-                  <h3>{product.name}</h3>
+              const activeImage =
+                selectedProductImages[product.id] ||
+                productImages[0] ||
+                "";
 
-                  <div className="product-price">
-                    EGP {product.price}
+              return (
+                <div className="product-card" key={product.id}>
+                  <div className="product-image">
+                    <button
+                      type="button"
+                      className="product-main-image"
+                      onClick={() => {
+                        if (activeImage) {
+                          setImagePreview({
+                            src: activeImage,
+                            name: product.name,
+                          });
+                        }
+                      }}
+                      aria-label={`View ${product.name} image`}
+                    >
+                      <img
+                        src={activeImage}
+                        alt={product.name}
+                      />
+
+                      <span className="product-label">
+                        ALTMAX CLUB
+                      </span>
+                    </button>
                   </div>
 
-                  <div className="product-options">
-                    <select
-                      value={selectedOptions[product.id]?.size || ""}
-                      onChange={(e) =>
-                        setSelectedOptions((current) => ({
-                          ...current,
-                          [product.id]: {
-                            ...current[product.id],
-                            size: e.target.value,
-                          },
-                        }))
-                      }
-                    >
-                      <option value="">{t.selectSize}</option>
-
-                      {product.sizes.map((size) => (
-                        <option key={size} value={size}>
-                          {size}
-                        </option>
+                  {productImages.length > 1 && (
+                    <div className="product-thumbnails">
+                      {productImages.map((image, index) => (
+                        <button
+                          type="button"
+                          key={`${image}-${index}`}
+                          className={`product-thumbnail ${
+                            activeImage === image ? "active" : ""
+                          }`}
+                          onClick={() =>
+                            setSelectedProductImages((current) => ({
+                              ...current,
+                              [product.id]: image,
+                            }))
+                          }
+                          aria-label={`View image ${index + 1}`}
+                          aria-pressed={activeImage === image}
+                        >
+                          <img
+                            src={image}
+                            alt={`${product.name} ${index + 1}`}
+                          />
+                        </button>
                       ))}
-                    </select>
+                    </div>
+                  )}
 
-                    <select
-                      value={selectedOptions[product.id]?.color || ""}
-                      onChange={(e) =>
-                        setSelectedOptions((current) => ({
-                          ...current,
-                          [product.id]: {
-                            ...current[product.id],
-                            color: e.target.value,
-                          },
-                        }))
-                      }
+                  <div className="product-info">
+                    <p>{product.category}</p>
+                    <h3>{product.name}</h3>
+
+                    <div className="product-price">
+                      EGP {product.price}
+                    </div>
+
+                    <div className="product-options">
+                      <select
+                        value={selectedOptions[product.id]?.size || ""}
+                        onChange={(e) =>
+                          setSelectedOptions((current) => ({
+                            ...current,
+                            [product.id]: {
+                              ...current[product.id],
+                              size: e.target.value,
+                            },
+                          }))
+                        }
+                      >
+                        <option value="">{t.selectSize}</option>
+
+                        {product.sizes.map((size) => (
+                          <option key={size} value={size}>
+                            {size}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={selectedOptions[product.id]?.color || ""}
+                        onChange={(e) =>
+                          setSelectedOptions((current) => ({
+                            ...current,
+                            [product.id]: {
+                              ...current[product.id],
+                              color: e.target.value,
+                            },
+                          }))
+                        }
+                      >
+                        <option value="">{t.selectColor}</option>
+
+                        {product.colors.map((color) => (
+                          <option key={color} value={color}>
+                            {color}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      className="add-cart-button"
+                      onClick={() => addToCart(product)}
                     >
-                      <option value="">{t.selectColor}</option>
-
-                      {product.colors.map((color) => (
-                        <option key={color} value={color}>
-                          {color}
-                        </option>
-                      ))}
-                    </select>
+                      {t.addCart}
+                    </button>
                   </div>
-
-                  <button
-                    className="add-cart-button"
-                    onClick={() => addToCart(product)}
-                  >
-                    {t.addCart}
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 

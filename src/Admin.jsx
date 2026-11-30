@@ -53,12 +53,21 @@ function Admin() {
   const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
 
+  // PRODUCT IMAGE MANAGEMENT
+  const [productImages, setProductImages] = useState([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [draggingImageIndex, setDraggingImageIndex] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+
   const emptyProduct = {
     name: "",
     description: "",
     price: "",
     category: "HOODIES",
     image_url: "",
+    image_urls: [],
     sizes: "M, L, XL, XXL",
     colors: "Black, White",
     stock: 0,
@@ -134,6 +143,8 @@ function Admin() {
     };
   }, [isAdmin]);
 
+  // AUTHENTICATION
+
   async function checkSession() {
     setLoading(true);
 
@@ -202,7 +213,11 @@ function Admin() {
     setBundleOffers([]);
     setCoupons([]);
     setNotifications([]);
+    setProductImages([]);
+    setPreviewImage(null);
   }
+
+  // DATA LOADING
 
   async function loadOrders() {
     const { data, error } = await supabase
@@ -600,6 +615,8 @@ function Admin() {
     await loadCoupons();
   }
 
+  // HELPERS
+
   function getOrderItemImage(item) {
     const product = products.find(
       (p) =>
@@ -607,7 +624,7 @@ function Admin() {
         (item.product_name || "").trim().toLowerCase()
     );
 
-    return product?.image_url || "";
+    return product?.image_urls?.[0] || product?.image_url || "";
   }
 
   const formatDate = (date) =>
@@ -1374,17 +1391,30 @@ function Admin() {
   function startNewProduct() {
     setEditingProduct(null);
     setProductForm(emptyProduct);
+    setProductImages([]);
+    setUploadProgress(0);
+    setPreviewImage(null);
   }
 
   function editProduct(product) {
     setEditingProduct(product.id);
+
+    const images =
+      Array.isArray(product.image_urls) && product.image_urls.length
+        ? product.image_urls
+        : product.image_url
+        ? [product.image_url]
+        : [];
+
+    setProductImages(images);
 
     setProductForm({
       name: product.name || "",
       description: product.description || "",
       price: product.price ?? "",
       category: product.category || "HOODIES",
-      image_url: product.image_url || "",
+      image_url: images[0] || "",
+      image_urls: images,
       sizes: (product.sizes || []).join(", "),
       colors: (product.colors || []).join(", "),
       stock: product.stock ?? 0,
@@ -1397,10 +1427,159 @@ function Admin() {
     });
   }
 
+  // UPLOAD IMAGES
+
+  async function uploadProductImages(e) {
+    const files = Array.from(e.target.files || []);
+
+    if (!files.length) return;
+
+    const remainingSlots = 20 - productImages.length;
+
+    if (remainingSlots <= 0) {
+      alert("You can add a maximum of 20 images per product.");
+      e.target.value = "";
+      return;
+    }
+
+    if (files.length > remainingSlots) {
+      alert(`You can add only ${remainingSlots} more image(s).`);
+      e.target.value = "";
+      return;
+    }
+
+    const invalidFile = files.find(
+      (file) => !file.type.startsWith("image/")
+    );
+
+    if (invalidFile) {
+      alert(`${invalidFile.name} is not a valid image.`);
+      e.target.value = "";
+      return;
+    }
+
+    const oversizedFile = files.find(
+      (file) => file.size > 5 * 1024 * 1024
+    );
+
+    if (oversizedFile) {
+      alert(`${oversizedFile.name} is larger than 5 MB.`);
+      e.target.value = "";
+      return;
+    }
+
+    setUploadingImages(true);
+    setUploadProgress(0);
+
+    try {
+      const uploadedUrls = [];
+
+      for (let index = 0; index < files.length; index++) {
+        const file = files[index];
+        const extension =
+          file.name.split(".").pop()?.toLowerCase() || "jpg";
+
+        const filePath = `${crypto.randomUUID()}.${extension}`;
+
+        const { error } = await supabase.storage
+          .from("product-images")
+          .upload(filePath, file, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: file.type,
+          });
+
+        if (error) throw error;
+
+        const { data } = supabase.storage
+          .from("product-images")
+          .getPublicUrl(filePath);
+
+        uploadedUrls.push(data.publicUrl);
+
+        setUploadProgress(
+          Math.round(((index + 1) / files.length) * 100)
+        );
+      }
+
+      setProductImages((current) => [
+        ...current,
+        ...uploadedUrls,
+      ]);
+    } catch (error) {
+      console.error(error);
+      alert("Unable to upload images: " + error.message);
+    } finally {
+      setUploadingImages(false);
+      e.target.value = "";
+    }
+  }
+
+  function handleImageDrop(e) {
+    e.preventDefault();
+    setIsDraggingFiles(false);
+
+    const files = Array.from(e.dataTransfer.files || []);
+
+    if (!files.length) return;
+
+    uploadProductImages({
+      target: {
+        files,
+        value: "",
+      },
+    });
+  }
+
+  // IMAGE REORDERING
+
+  function moveProductImage(fromIndex, toIndex) {
+    if (
+      fromIndex === null ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= productImages.length ||
+      toIndex >= productImages.length
+    ) {
+      return;
+    }
+
+    setProductImages((current) => {
+      const updated = [...current];
+      const [movedImage] = updated.splice(fromIndex, 1);
+      updated.splice(toIndex, 0, movedImage);
+      return updated;
+    });
+
+    setDraggingImageIndex(null);
+  }
+
+  function setMainProductImage(index) {
+    if (index <= 0 || index >= productImages.length) return;
+
+    setProductImages((current) => {
+      const updated = [...current];
+      const [selectedImage] = updated.splice(index, 1);
+      updated.unshift(selectedImage);
+      return updated;
+    });
+  }
+
+  function removeProductImage(imageUrl) {
+    setProductImages((current) =>
+      current.filter((url) => url !== imageUrl)
+    );
+
+    if (previewImage === imageUrl) {
+      setPreviewImage(null);
+    }
+  }
+
   async function saveProduct(e) {
     e.preventDefault();
 
-    if (saving) return;
+    if (saving || uploadingImages) return;
 
     if (!productForm.name.trim()) {
       alert("Product name is required.");
@@ -1431,7 +1610,8 @@ function Admin() {
       description: productForm.description.trim(),
       price: Number(productForm.price),
       category: productForm.category,
-      image_url: productForm.image_url.trim(),
+      image_urls: productImages,
+      image_url: productImages[0] || "",
       sizes: productForm.sizes
         .split(",")
         .map((item) => item.trim())
@@ -1458,17 +1638,21 @@ function Admin() {
     }
 
     if (result.error) {
+      console.error(result.error);
       alert("Unable to save product: " + result.error.message);
       setSaving(false);
       return;
     }
 
     setProductForm(emptyProduct);
+    setProductImages([]);
     setEditingProduct(null);
+    setPreviewImage(null);
 
     await loadProducts();
 
     setSaving(false);
+    alert("Product saved successfully.");
   }
 
   async function hideProduct(product) {
@@ -1542,6 +1726,8 @@ function Admin() {
     );
   });
 
+  // LOADING
+
   if (loading) {
     return (
       <div className="admin-loading">
@@ -1551,6 +1737,8 @@ function Admin() {
       </div>
     );
   }
+
+  // LOGIN
 
   if (!user) {
     return (
@@ -2399,33 +2587,169 @@ function Admin() {
                     />
                   </label>
 
-                  <label className="admin-form-full">
-                    IMAGE URL
-                    <input
-                      type="url"
-                      name="image_url"
-                      value={productForm.image_url}
-                      onChange={updateProductForm}
-                      placeholder="https://example.com/product.jpg"
-                    />
-                  </label>
+                  {/* PROFESSIONAL MULTIPLE IMAGE MANAGER */}
 
-                  {productForm.image_url.trim() && (
-                    <div className="admin-image-preview-wrap admin-form-full">
-                      <span>IMAGE PREVIEW</span>
-                      <img
-                        className="admin-image-preview"
-                        src={productForm.image_url}
-                        alt="Product preview"
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                        onLoad={(e) => {
-                          e.currentTarget.style.display = "block";
-                        }}
-                      />
+                  <div className="admin-form-full admin-multiple-images">
+                    <div className="admin-images-header">
+                      <div>
+                        <label>PRODUCT GALLERY</label>
+                        <p>
+                          Upload and organize your product photos. The first
+                          image is displayed as the main product image.
+                        </p>
+                      </div>
+
+                      <span className="admin-images-count">
+                        {productImages.length} / 20 IMAGES
+                      </span>
                     </div>
-                  )}
+
+                    <div
+                      className={`admin-image-dropzone ${isDraggingFiles ? "is-dragging" : ""}`}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDraggingFiles(true);
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault();
+                        setIsDraggingFiles(false);
+                      }}
+                      onDrop={handleImageDrop}
+                    >
+                      <div className="admin-dropzone-icon">↑</div>
+                      <strong>DROP YOUR IMAGES HERE</strong>
+                      <span>or choose images from your device</span>
+
+                      <label
+                        className="admin-choose-images-btn"
+                        htmlFor="product-image-upload"
+                      >
+                        BROWSE IMAGES
+                      </label>
+
+                      <input
+                        id="product-image-upload"
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={uploadProductImages}
+                        disabled={uploadingImages}
+                        hidden
+                      />
+
+                      <small>JPG, PNG, WEBP · MAX 5 MB EACH · UP TO 20 IMAGES</small>
+                    </div>
+
+                    {uploadingImages && (
+                      <div className="admin-image-upload-progress">
+                        <div className="admin-upload-progress-info">
+                          <span>UPLOADING IMAGES...</span>
+                          <strong>{uploadProgress}%</strong>
+                        </div>
+                        <div className="admin-upload-progress-track">
+                          <div
+                            className="admin-upload-progress-bar"
+                            style={{ width: `${uploadProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {productImages.length > 0 && (
+                      <>
+                        <div className="admin-gallery-toolbar">
+                          <span>YOUR PRODUCT IMAGES</span>
+                          <small>
+                            Drag images to reorder · Click an image to preview
+                          </small>
+                        </div>
+
+                        <div className="admin-multiple-images-grid">
+                          {productImages.map((url, index) => (
+                            <div
+                              className={`admin-multiple-image-item ${index === 0 ? "is-main-image" : ""} ${draggingImageIndex === index ? "is-image-dragging" : ""}`}
+                              key={`${url}-${index}`}
+                              draggable={!uploadingImages && !saving}
+                              onDragStart={(e) => {
+                                setDraggingImageIndex(index);
+                                e.dataTransfer.effectAllowed = "move";
+                                e.dataTransfer.setData("text/plain", String(index));
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = "move";
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const fromIndex = Number(
+                                  e.dataTransfer.getData("text/plain")
+                                );
+                                moveProductImage(fromIndex, index);
+                              }}
+                              onDragEnd={() => setDraggingImageIndex(null)}
+                            >
+                              <button
+                                type="button"
+                                className="admin-image-preview-trigger"
+                                onClick={() => setPreviewImage(url)}
+                                aria-label={`Preview image ${index + 1}`}
+                              >
+                                <img
+                                  src={url}
+                                  alt={`Product image ${index + 1}`}
+                                />
+                              </button>
+
+                              <div className="admin-image-number">
+                                {String(index + 1).padStart(2, "0")}
+                              </div>
+
+                              {index === 0 ? (
+                                <span className="admin-main-image-label">
+                                  MAIN IMAGE
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="admin-set-main-image"
+                                  onClick={() => setMainProductImage(index)}
+                                  disabled={uploadingImages || saving}
+                                >
+                                  SET AS MAIN
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                className="admin-remove-image"
+                                onClick={() => removeProductImage(url)}
+                                aria-label={`Remove image ${index + 1}`}
+                                disabled={uploadingImages || saving}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="admin-gallery-tip">
+                          <strong>PRO TIP</strong>
+                          <span>
+                            The first image is your main product photo. Move
+                            your best product shot to the first position.
+                          </span>
+                        </div>
+                      </>
+                    )}
+
+                    {productImages.length === 0 && (
+                      <div className="admin-no-product-images">
+                        <span>▧</span>
+                        <strong>YOUR GALLERY IS EMPTY</strong>
+                        <p>Upload product photos to build your gallery.</p>
+                      </div>
+                    )}
+                  </div>
 
                   <label className="admin-form-full">
                     DESCRIPTION
@@ -2477,9 +2801,11 @@ function Admin() {
                   <button
                     className="admin-primary-btn admin-save-btn"
                     type="submit"
-                    disabled={saving}
+                    disabled={saving || uploadingImages}
                   >
-                    {saving
+                    {uploadingImages
+                      ? "UPLOADING IMAGES..."
+                      : saving
                       ? "SAVING..."
                       : editingProduct
                       ? "SAVE CHANGES →"
@@ -2500,50 +2826,63 @@ function Admin() {
                 </div>
               ) : (
                 <div className="admin-products-grid">
-                  {filteredProducts.map((product) => (
-                    <article className="admin-product-card" key={product.id}>
-                      <div className="admin-product-image">
-                        {product.image_url ? (
-                          <img
-                            src={product.image_url}
-                            alt={product.name}
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
-                          />
-                        ) : (
-                          <div className="admin-no-image">ALTMAX.</div>
-                        )}
+                  {filteredProducts.map((product) => {
+                    const mainImage =
+                      product.image_urls?.[0] || product.image_url;
 
-                        <span className={product.is_active ? "product-status active" : "product-status hidden"}>
-                          {product.is_active ? "ACTIVE" : "HIDDEN"}
-                        </span>
-                      </div>
-
-                      <div className="admin-product-details">
-                        <span>{product.category}</span>
-                        <h3>{product.name}</h3>
-                        <strong>{formatMoney(product.price)}</strong>
-                        <p>Stock: {product.stock} units</p>
-
-                        <div className="admin-product-actions">
-                          <button onClick={() => editProduct(product)}>
-                            EDIT
-                          </button>
-
-                          {product.is_active ? (
-                            <button className="danger" onClick={() => hideProduct(product)}>
-                              HIDE
-                            </button>
+                    return (
+                      <article className="admin-product-card" key={product.id}>
+                        <div className="admin-product-image">
+                          {mainImage ? (
+                            <img
+                              src={mainImage}
+                              alt={product.name}
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
                           ) : (
-                            <button className="success" onClick={() => showProduct(product)}>
-                              PUBLISH
-                            </button>
+                            <div className="admin-no-image">ALTMAX.</div>
                           )}
+
+                          <span className={product.is_active ? "product-status active" : "product-status hidden"}>
+                            {product.is_active ? "ACTIVE" : "HIDDEN"}
+                          </span>
                         </div>
-                      </div>
-                    </article>
-                  ))}
+
+                        <div className="admin-product-details">
+                          <span>{product.category}</span>
+                          <h3>{product.name}</h3>
+                          <strong>{formatMoney(product.price)}</strong>
+                          <p>Stock: {product.stock} units</p>
+                          <p>
+                            {Array.isArray(product.image_urls)
+                              ? product.image_urls.length
+                              : product.image_url
+                              ? 1
+                              : 0}{" "}
+                            product images
+                          </p>
+
+                          <div className="admin-product-actions">
+                            <button onClick={() => editProduct(product)}>
+                              EDIT
+                            </button>
+
+                            {product.is_active ? (
+                              <button className="danger" onClick={() => hideProduct(product)}>
+                                HIDE
+                              </button>
+                            ) : (
+                              <button className="success" onClick={() => showProduct(product)}>
+                                PUBLISH
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -2912,6 +3251,31 @@ function Admin() {
           </footer>
         </div>
       </main>
+
+      {/* IMAGE PREVIEW MODAL */}
+
+      {previewImage && (
+        <div
+          className="admin-image-preview-modal"
+          onClick={() => setPreviewImage(null)}
+          role="presentation"
+        >
+          <button
+            type="button"
+            className="admin-image-preview-close"
+            onClick={() => setPreviewImage(null)}
+            aria-label="Close image preview"
+          >
+            ×
+          </button>
+
+          <img
+            src={previewImage}
+            alt="Product image preview"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </section>
   );
 }

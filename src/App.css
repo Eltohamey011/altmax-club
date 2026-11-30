@@ -489,14 +489,17 @@ button {
 }
 
 .product-label {
-  position: absolute;
-  top: 15px;
-  left: 15px;
-  background: black;
-  padding: 9px 12px;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 1px;
+ position: absolute;
+top: 15px;
+left: 15px;
+display: inline-block;
+width: fit-content;
+height: auto;
+background: rgba(0, 0, 0, 0.85);
+padding: 5px 8px;
+font-size: 8px;
+font-weight: 800;
+letter-spacing: 1px;
 }
 
 .product-info {
@@ -933,6 +936,7 @@ footer p {
   left: auto;
   right: 15px;
 }
+
 /* ==================================
    ALTMAX CLUB — ACCOUNT MODAL
 ================================== */
@@ -1533,6 +1537,7 @@ footer p {
     font-size: 25px;
   }
 }
+
 .customer-cancel-order {
   width: 100%;
   margin-top: 18px;
@@ -1567,7 +1572,9 @@ footer p {
   font-size: 13px;
   line-height: 1.7;
 }
+
 /* COUPON SYSTEM */
+
 .coupon-box {
   margin: 25px 0;
   padding: 20px;
@@ -1668,4 +1675,202 @@ footer p {
     align-items: stretch;
     flex-direction: column;
   }
+}
+
+/* ==================================
+   ALTMAX CLUB — PRODUCT IMAGE GALLERY
+================================== */
+
+.product-main-image {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.product-main-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.4s ease;
+}
+
+.product-card:hover .product-main-image img {
+  transform: scale(1.06);
+}
+
+/* PRODUCT THUMBNAILS */
+
+.product-thumbnails {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background: #111;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #555 #111;
+}
+
+.product-thumbnail {
+  flex: 0 0 58px;
+  width: 58px;
+  height: 65px;
+  padding: 0;
+  overflow: hidden;
+  background: #080808;
+  border: 1px solid #333;
+  opacity: 0.6;
+  cursor: pointer;
+  transition: 0.25s ease;
+}
+
+.product-thumbnail.active,
+.product-thumbnail:hover {
+  opacity: 1;
+  border-color: #fff;
+}
+
+.product-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* IMAGE PREVIEW */
+
+.product-image-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 25px;
+  background: rgba(0, 0, 0, 0.95);
+  backdrop-filter: blur(8px);
+  cursor: zoom-out;
+}
+
+.product-image-preview > img {
+  max-width: min(90vw, 1100px);
+  max-height: 88vh;
+  object-fit: contain;
+  cursor: default;
+}
+
+/* CLOSE BUTTON */
+
+.product-image-preview-close {
+  position: absolute;
+  top: 25px;
+  right: 30px;
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #111;
+  color: #fff;
+  border: 1px solid #555;
+  font-size: 22px;
+  cursor: pointer;
+  transition: 0.25s;
+}
+
+.product-image-preview-close:hover {
+  background: #fff;
+  color: #000;
+}
+
+/* GALLERY MOBILE */
+
+@media (max-width: 700px) {
+  .product-thumbnails {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .product-thumbnail {
+    flex-basis: 48px;
+    width: 48px;
+    height: 55px;
+  }
+
+  .product-image-preview {
+    padding: 15px;
+  }
+
+  .product-image-preview > img {
+    max-width: 95vw;
+    max-height: 82vh;
+  }
+
+  .product-image-preview-close {
+    top: 15px;
+    right: 15px;
+  }
+}
+
+/* RTL SUPPORT */
+
+.app[dir="rtl"] .product-image-preview-close {
+  right: auto;
+  left: 30px;
+}
+
+@media (max-width: 700px) {
+  .app[dir="rtl"] .product-image-preview-close {
+    left: 15px;
+  }
+}
+/* ALTMAX CLUB IMAGE BANNER */
+
+.product-label {
+  position: absolute;
+  bottom: 15px;
+  left: 15px;
+  z-index: 2;
+  padding: 9px 16px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.app[dir="rtl"] .product-label {
+  left: auto;
+  right: 15px;
+}
+.product-image .product-label {
+  position: absolute !important;
+  top: 15px !important;
+  left: 15px !important;
+  right: auto !important;
+  bottom: auto !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: fit-content !important;
+  display: inline-block !important;
+  padding: 5px 9px !important;
+  font-size: 8px !important;
+  line-height: 1.2 !important;
+  letter-spacing: 1px !important;
+  white-space: nowrap !important;
+  background: #000 !important;
+}
+
+.app[dir="rtl"] .product-image .product-label {
+  left: auto !important;
+  right: 15px !important;
 }
