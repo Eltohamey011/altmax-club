@@ -157,6 +157,16 @@ function Admin() {
     setProducts(data || []);
   }
 
+  function getOrderItemImage(item) {
+    const product = products.find(
+      (p) =>
+        (p.name || "").trim().toLowerCase() ===
+        (item.product_name || "").trim().toLowerCase()
+    );
+
+    return product?.image_url || "";
+  }
+
   async function updateOrderStatus(id, status) {
     const { error } = await supabase
       .from("orders")
@@ -598,7 +608,9 @@ function Admin() {
                       <article className="admin-order-card" key={order.id}>
                         <div className="admin-order-heading">
                           <div>
-                            <span className="admin-order-number">ORDER #{String(order.id).slice(0, 8)}</span>
+                            <span className="admin-order-number">
+                              ORDER #{String(order.id).slice(0, 8)}
+                            </span>
                             <h3>{order.customer_name}</h3>
                             <small>{formatDate(order.created_at)}</small>
                           </div>
@@ -609,10 +621,24 @@ function Admin() {
                         </div>
 
                         <div className="admin-order-info">
-                          <div><span>PHONE</span><strong>{order.phone}</strong></div>
-                          <div><span>EMAIL</span><strong>{order.email || "—"}</strong></div>
-                          <div><span>LOCATION</span><strong>{[order.city, order.country].filter(Boolean).join(", ") || "—"}</strong></div>
-                          <div><span>PAYMENT</span><strong>{order.payment_method}</strong></div>
+                          <div>
+                            <span>PHONE</span>
+                            <strong>{order.phone}</strong>
+                          </div>
+                          <div>
+                            <span>EMAIL</span>
+                            <strong>{order.email || "—"}</strong>
+                          </div>
+                          <div>
+                            <span>LOCATION</span>
+                            <strong>
+                              {[order.city, order.country].filter(Boolean).join(", ") || "—"}
+                            </strong>
+                          </div>
+                          <div>
+                            <span>PAYMENT</span>
+                            <strong>{order.payment_method}</strong>
+                          </div>
                         </div>
 
                         <div className="admin-order-address">
@@ -622,17 +648,39 @@ function Admin() {
 
                         <div className="admin-order-items">
                           <span>ORDER ITEMS</span>
+
                           {items.length === 0 ? (
                             <p>No item details available.</p>
                           ) : (
-                            items.map((item) => (
-                              <div className="admin-item-row" key={item.id}>
-                                <strong>{item.product_name}</strong>
-                                <span>{item.size} / {item.color}</span>
-                                <span>× {item.quantity}</span>
-                                <b>EGP {Number(item.price).toLocaleString()}</b>
-                              </div>
-                            ))
+                            items.map((item) => {
+                              const imageUrl = getOrderItemImage(item);
+
+                              return (
+                                <div className="admin-item-row" key={item.id}>
+                                  {imageUrl ? (
+                                    <img
+                                      className="admin-order-product-image"
+                                      src={imageUrl}
+                                      alt={item.product_name}
+                                      onError={(e) => {
+                                        e.currentTarget.style.display = "none";
+                                      }}
+                                    />
+                                  ) : (
+                                    <div className="admin-order-product-placeholder">
+                                      ALTMAX.
+                                    </div>
+                                  )}
+
+                                  <strong>{item.product_name}</strong>
+                                  <span>{item.size} / {item.color}</span>
+                                  <span>× {item.quantity}</span>
+                                  <b>
+                                    EGP {Number(item.price).toLocaleString()}
+                                  </b>
+                                </div>
+                              );
+                            })
                           )}
                         </div>
 
@@ -641,7 +689,9 @@ function Admin() {
                             ORDER STATUS
                             <select
                               value={order.status || "pending"}
-                              onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                              onChange={(e) =>
+                                updateOrderStatus(order.id, e.target.value)
+                              }
                             >
                               <option value="pending">Pending</option>
                               <option value="processing">Processing</option>
@@ -655,7 +705,9 @@ function Admin() {
                             PAYMENT STATUS
                             <select
                               value={order.payment_status || "pending"}
-                              onChange={(e) => updatePaymentStatus(order.id, e.target.value)}
+                              onChange={(e) =>
+                                updatePaymentStatus(order.id, e.target.value)
+                              }
                             >
                               <option value="pending">Pending</option>
                               <option value="paid">Paid</option>
@@ -767,6 +819,23 @@ function Admin() {
                     />
                   </label>
 
+                  {productForm.image_url.trim() && (
+                    <div className="admin-image-preview-wrap admin-form-full">
+                      <span>IMAGE PREVIEW</span>
+                      <img
+                        className="admin-image-preview"
+                        src={productForm.image_url}
+                        alt="Product preview"
+                        onError={(e) => {
+                          e.currentTarget.style.display = "none";
+                        }}
+                        onLoad={(e) => {
+                          e.currentTarget.style.display = "block";
+                        }}
+                      />
+                    </div>
+                  )}
+
                   <label className="admin-form-full">
                     DESCRIPTION
                     <textarea
@@ -819,7 +888,11 @@ function Admin() {
                     type="submit"
                     disabled={saving}
                   >
-                    {saving ? "SAVING..." : editingProduct ? "SAVE CHANGES →" : "ADD PRODUCT →"}
+                    {saving
+                      ? "SAVING..."
+                      : editingProduct
+                      ? "SAVE CHANGES →"
+                      : "ADD PRODUCT →"}
                   </button>
                 </div>
               </form>
@@ -840,12 +913,24 @@ function Admin() {
                     <article className="admin-product-card" key={product.id}>
                       <div className="admin-product-image">
                         {product.image_url ? (
-                          <img src={product.image_url} alt={product.name} />
+                          <img
+                            src={product.image_url}
+                            alt={product.name}
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
+                          />
                         ) : (
                           <div className="admin-no-image">ALTMAX.</div>
                         )}
 
-                        <span className={product.is_active ? "product-status active" : "product-status hidden"}>
+                        <span
+                          className={
+                            product.is_active
+                              ? "product-status active"
+                              : "product-status hidden"
+                          }
+                        >
                           {product.is_active ? "ACTIVE" : "HIDDEN"}
                         </span>
                       </div>
@@ -853,7 +938,9 @@ function Admin() {
                       <div className="admin-product-details">
                         <span>{product.category}</span>
                         <h3>{product.name}</h3>
-                        <strong>EGP {Number(product.price).toLocaleString()}</strong>
+                        <strong>
+                          EGP {Number(product.price).toLocaleString()}
+                        </strong>
                         <p>Stock: {product.stock} units</p>
 
                         <div className="admin-product-actions">
@@ -862,11 +949,17 @@ function Admin() {
                           </button>
 
                           {product.is_active ? (
-                            <button className="danger" onClick={() => hideProduct(product)}>
+                            <button
+                              className="danger"
+                              onClick={() => hideProduct(product)}
+                            >
                               HIDE
                             </button>
                           ) : (
-                            <button className="success" onClick={() => showProduct(product)}>
+                            <button
+                              className="success"
+                              onClick={() => showProduct(product)}
+                            >
                               PUBLISH
                             </button>
                           )}
