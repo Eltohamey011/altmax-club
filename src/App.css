@@ -2256,3 +2256,250 @@ footer p {
     width: 225px;
   }
 }
+/* ========================================
+   ALTMAX CLUB — SHOP BY CATEGORY
+======================================== */
+
+.categories-section {
+  width: 100%;
+  padding: 100px 7%;
+  background:
+    radial-gradient(
+      ellipse at 50% 0%,
+      rgba(255, 255, 255, 0.045),
+      transparent 65%
+    ),
+    #080808;
+  text-align: center;
+  overflow: hidden;
+}
+
+.categories-section .section-heading {
+  margin-bottom: 55px;
+}
+
+.categories-section .section-heading p {
+  color: #888;
+  font-size: 11px;
+  letter-spacing: 5px;
+  font-weight: 700;
+  margin-bottom: 15px;
+}
+
+.categories-section .section-heading h2 {
+  color: #fff;
+  font-size: clamp(30px, 5vw, 55px);
+  font-weight: 900;
+  letter-spacing: -2px;
+  text-transform: uppercase;
+}
+
+.categories-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  max-width: 1250px;
+  margin: 0 auto;
+}
+
+.category-card {
+  position: relative;
+  min-height: 260px;
+  padding: 35px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  text-align: start;
+  overflow: hidden;
+  cursor: pointer;
+  color: #fff;
+  background:
+    linear-gradient(
+      145deg,
+      #202020 0%,
+      #111 45%,
+      #080808 100%
+    );
+  border: 1px solid #292929;
+  transition:
+    transform 0.35s ease,
+    border-color 0.35s ease,
+    background 0.35s ease;
+}
+
+.category-card::before {
+  content: "";
+  position: absolute;
+  width: 250px;
+  height: 250px;
+  top: -130px;
+  right: -100px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 50%;
+  transition: transform 0.5s ease;
+}
+
+.category-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    transparent 40%,
+    rgba(255, 255, 255, 0.035)
+  );
+  pointer-events: none;
+}
+
+.category-card:hover {
+  transform: translateY(-7px);
+  border-color: #777;
+  background: #151515;
+}
+
+.category-card:hover::before {
+  transform: scale(1.5);
+}
+
+.category-card.active {
+  border-color: #fff;
+}
+
+.category-card-number {
+  position: absolute;
+  top: 25px;
+  inset-inline-end: 28px;
+  color: #777;
+  font-size: 13px;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+
+.category-card-name {
+  position: relative;
+  z-index: 1;
+  font-size: clamp(23px, 3vw, 38px);
+  font-weight: 900;
+  letter-spacing: -1px;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.category-card-count {
+  position: relative;
+  z-index: 1;
+  margin-top: 12px;
+  color: #888;
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.category-card-link {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  margin-top: 25px;
+  padding-bottom: 6px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  border-bottom: 1px solid #666;
+  transition: border-color 0.3s ease;
+}
+
+.category-card:hover .category-card-link {
+  border-color: #fff;
+}
+
+.categories-all-button {
+  margin-top: 40px;
+  padding: 15px 35px;
+  background: transparent;
+  color: #fff;
+  border: 1px solid #444;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.categories-all-button:hover {
+  background: #fff;
+  color: #080808;
+  border-color: #fff;
+}
+
+/* RTL SUPPORT */
+
+.app[dir="rtl"] .category-card {
+  text-align: right;
+}
+
+.app[dir="rtl"] .category-card-name {
+  letter-spacing: 0;
+}
+
+.app[dir="rtl"] .category-card-count {
+  letter-spacing: 0;
+}
+
+/* TABLET */
+
+@media (max-width: 900px) {
+  .categories-section {
+    padding: 75px 5%;
+  }
+
+  .categories-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .category-card {
+    min-height: 220px;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+  .categories-section {
+    padding: 65px 20px;
+  }
+
+  .categories-section .section-heading {
+    margin-bottom: 35px;
+  }
+
+  .categories-section .section-heading h2 {
+    font-size: 30px;
+    letter-spacing: -1px;
+  }
+
+  .categories-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .category-card {
+    min-height: 185px;
+    padding: 28px 24px;
+  }
+
+  .category-card-name {
+    font-size: 30px;
+  }
+
+  .category-card-number {
+    top: 20px;
+    inset-inline-end: 24px;
+  }
+
+  .categories-all-button {
+    width: 100%;
+  }
+}

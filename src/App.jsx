@@ -25,6 +25,14 @@ function getActiveSalePrice(product, currentTime = Date.now()) {
   return originalPrice;
 }
 
+// توحيد صيغة القسم للمقارنة
+function normalizeCategoryKey(value) {
+  return String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "_");
+}
+
 function App() {
   const [language, setLanguage] = useState("EN");
   const [supportOpen, setSupportOpen] = useState(false);
@@ -32,6 +40,9 @@ function App() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
+
+  // الأقسام
+  const [categories, setCategories] = useState([]);
 
   const [currentTime, setCurrentTime] = useState(Date.now());
 
@@ -134,6 +145,12 @@ function App() {
     explore: isArabic ? "اكتشف المجموعة ←" : "EXPLORE COLLECTION →",
     collection: isArabic ? "المجموعة" : "THE COLLECTION",
     findStyle: isArabic ? "اكتشف أسلوبك." : "FIND YOUR STYLE.",
+
+    shopByCategory: isArabic ? "تسوق حسب القسم" : "SHOP BY CATEGORY",
+    exploreCategory: isArabic ? "اكتشف القسم ←" : "EXPLORE CATEGORY →",
+    allCategories: isArabic ? "كل المنتجات" : "ALL PRODUCTS",
+    categoryProducts: isArabic ? "منتج" : "PRODUCTS",
+
     availableOffers: isArabic ? "العروض المتاحة" : "AVAILABLE OFFERS",
     exclusiveDeals: isArabic ? "عروض ALTMAX CLUB." : "EXCLUSIVE DEALS.",
 
@@ -244,7 +261,11 @@ function App() {
         setLoading(true);
         setProductsError("");
 
-        const [productsResult, offersResult] = await Promise.all([
+        const [
+          productsResult,
+          offersResult,
+          categoriesResult,
+        ] = await Promise.all([
           supabase
             .from("products")
             .select("*")
@@ -256,14 +277,34 @@ function App() {
             .select("*")
             .eq("is_active", true)
             .order("min_items", { ascending: false }),
+
+          supabase
+            .from("categories")
+            .select("*")
+            .eq("is_active", true)
+            .order("sort_order", { ascending: true })
+            .order("id", { ascending: true }),
         ]);
 
         if (productsResult.error) {
           throw productsResult.error;
         }
 
+        if (categoriesResult.error) {
+          console.error(
+            "Categories loading error:",
+            categoriesResult.error
+          );
+          setCategories([]);
+        } else {
+          setCategories(categoriesResult.data || []);
+        }
+
         if (offersResult.error) {
-          console.error("Bundle offers loading error:", offersResult.error);
+          console.error(
+            "Bundle offers loading error:",
+            offersResult.error
+          );
           setBundleOffers([]);
         } else {
           setBundleOffers(offersResult.data || []);
@@ -272,7 +313,8 @@ function App() {
         const formattedProducts = (productsResult.data || []).map(
           (product) => {
             const imageUrls =
-              Array.isArray(product.image_urls) && product.image_urls.length > 0
+              Array.isArray(product.image_urls) &&
+              product.image_urls.length > 0
                 ? product.image_urls.filter(Boolean)
                 : product.image_url
                   ? [product.image_url]
@@ -548,12 +590,38 @@ function App() {
     };
   }, []);
 
+  // فلترة المنتجات حسب القسم المختار
   const filteredProducts =
     selectedCategory === "ALL"
       ? products
       : products.filter(
-          (product) => product.category === selectedCategory
+          (product) =>
+            normalizeCategoryKey(product.category) ===
+            normalizeCategoryKey(selectedCategory)
         );
+
+  // عدد المنتجات داخل كل قسم
+  function getCategoryProductCount(categoryKey) {
+    return products.filter(
+      (product) =>
+        normalizeCategoryKey(product.category) ===
+        normalizeCategoryKey(categoryKey)
+    ).length;
+  }
+
+  // اختيار قسم والانتقال لقائمة المنتجات
+  function selectCategory(categoryKey) {
+    setSelectedCategory(categoryKey);
+
+    setTimeout(() => {
+      document
+        .getElementById("shop")
+        ?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+    }, 50);
+  }
 
   const displayOffers = [...bundleOffers].sort(
     (a, b) => Number(a.min_items) - Number(b.min_items)
@@ -1362,6 +1430,68 @@ function App() {
           </section>
         )}
 
+        {/* SHOP BY CATEGORY */}
+        {categories.length > 0 && (
+          <section className="categories-section" id="categories">
+            <div className="section-heading">
+              <p>ALTMAX CLUB</p>
+              <h2>{t.shopByCategory}</h2>
+            </div>
+
+            <div className="categories-grid">
+              {categories.map((category) => {
+                const categoryName = isArabic
+                  ? category.name_ar
+                  : category.name_en;
+
+                const productCount = getCategoryProductCount(
+                  category.category_key
+                );
+
+                return (
+                  <button
+                    type="button"
+                    key={category.id}
+                    className={`category-card ${
+                      normalizeCategoryKey(selectedCategory) ===
+                      normalizeCategoryKey(category.category_key)
+                        ? "active"
+                        : ""
+                    }`}
+                    onClick={() =>
+                      selectCategory(category.category_key)
+                    }
+                  >
+                    <span className="category-card-number">
+                      {String(category.sort_order || 0).padStart(2, "0")}
+                    </span>
+
+                    <span className="category-card-name">
+                      {categoryName}
+                    </span>
+
+                    <span className="category-card-count">
+                      {productCount} {t.categoryProducts}
+                    </span>
+
+                    <span className="category-card-link">
+                      {t.exploreCategory}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className="categories-all-button"
+              onClick={() => selectCategory("ALL")}
+            >
+              {t.allCategories}
+            </button>
+          </section>
+        )}
+
         {/* PRODUCTS */}
         <section className="products-section" id="shop">
           <div className="section-heading">
@@ -1370,19 +1500,29 @@ function App() {
           </div>
 
           <div className="filter-buttons">
-            {["ALL", "HOODIES", "SWEATPANTS", "OVERSIZED"].map(
-              (category) => (
-                <button
-                  key={category}
-                  className={
-                    selectedCategory === category ? "active" : ""
-                  }
-                  onClick={() => setSelectedCategory(category)}
-                >
-                  {category}
-                </button>
-              )
-            )}
+            <button
+              className={selectedCategory === "ALL" ? "active" : ""}
+              onClick={() => setSelectedCategory("ALL")}
+            >
+              {isArabic ? "الكل" : "ALL"}
+            </button>
+
+            {categories.map((category) => (
+              <button
+                key={category.category_key}
+                className={
+                  normalizeCategoryKey(selectedCategory) ===
+                  normalizeCategoryKey(category.category_key)
+                    ? "active"
+                    : ""
+                }
+                onClick={() =>
+                  setSelectedCategory(category.category_key)
+                }
+              >
+                {isArabic ? category.name_ar : category.name_en}
+              </button>
+            ))}
           </div>
 
           {loading && (
@@ -1395,7 +1535,7 @@ function App() {
 
           {!loading &&
             !productsError &&
-            products.length === 0 && (
+            filteredProducts.length === 0 && (
               <p className="empty-cart">{t.noProducts}</p>
             )}
 
@@ -1418,6 +1558,12 @@ function App() {
               );
 
               const isOnSale = activeSalePrice < Number(product.price);
+
+              const productCategory = categories.find(
+                (category) =>
+                  normalizeCategoryKey(category.category_key) ===
+                  normalizeCategoryKey(product.category)
+              );
 
               return (
                 <div className="product-card" key={product.id}>
@@ -1480,7 +1626,14 @@ function App() {
                   )}
 
                   <div className="product-info">
-                    <p>{product.category}</p>
+                    <p>
+                      {productCategory
+                        ? isArabic
+                          ? productCategory.name_ar
+                          : productCategory.name_en
+                        : product.category}
+                    </p>
+
                     <h3>{product.name}</h3>
 
                     <div className="product-price">

@@ -17,6 +17,11 @@ function Admin() {
   const [orders, setOrders] = useState([]);
   const [orderItems, setOrderItems] = useState([]);
   const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [categoryForm, setCategoryForm] = useState({ name_en: "", name_ar: "", sort_order: 0, is_active: true });
+  const [editingCategoryId, setEditingCategoryId] = useState(null);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categorySaving, setCategorySaving] = useState(false);
 
   const [deletingOrderId, setDeletingOrderId] = useState(null);
 
@@ -178,6 +183,7 @@ function Admin() {
       await Promise.all([
         loadOrders(),
         loadProducts(),
+        loadCategories(),
         loadOrderItems(),
         loadBundleOffers(),
         loadCoupons(),
@@ -213,6 +219,7 @@ function Admin() {
     setIsAdmin(false);
     setOrders([]);
     setProducts([]);
+    setCategories([]);
     setOrderItems([]);
     setBundleOffers([]);
     setCoupons([]);
@@ -263,6 +270,96 @@ function Admin() {
     }
 
     setProducts(data || []);
+  }
+
+  // CATEGORY MANAGEMENT
+
+  async function loadCategories() {
+    setCategoriesLoading(true);
+    const { data, error } = await supabase
+      .from("categories")
+      .select("id, category_key, name_en, name_ar, is_active, sort_order")
+      .order("sort_order", { ascending: true })
+      .order("id", { ascending: true });
+
+    if (error) {
+      console.error("Unable to load categories:", error);
+      alert("Unable to load categories: " + error.message);
+      setCategoriesLoading(false);
+      return;
+    }
+
+    setCategories(data || []);
+    setCategoriesLoading(false);
+  }
+
+  function resetCategoryForm() {
+    setCategoryForm({ name_en: "", name_ar: "", sort_order: 0, is_active: true });
+    setEditingCategoryId(null);
+  }
+
+  function editCategory(category) {
+    setEditingCategoryId(category.id);
+    setCategoryForm({
+      name_en: category.name_en || "",
+      name_ar: category.name_ar || "",
+      sort_order: category.sort_order ?? 0,
+      is_active: category.is_active !== false,
+    });
+    setSection("categories");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function saveCategory(e) {
+    e.preventDefault();
+    const nameEn = categoryForm.name_en.trim();
+    const nameAr = categoryForm.name_ar.trim();
+    if (!nameEn || !nameAr) {
+      alert("Please enter the category name in both English and Arabic.");
+      return;
+    }
+
+    const wasEditing = !!editingCategoryId;
+    setCategorySaving(true);
+    const payload = {
+      name_en: nameEn,
+      name_ar: nameAr,
+      sort_order: Number(categoryForm.sort_order) || 0,
+      is_active: !!categoryForm.is_active,
+    };
+
+    let query = supabase.from("categories");
+    const result = editingCategoryId
+      ? await query.update(payload).eq("id", editingCategoryId)
+      : await query.insert({
+          ...payload,
+          category_key: nameEn.toUpperCase().trim().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, ""),
+        });
+
+    if (result.error) {
+      console.error(result.error);
+      alert("Unable to save category: " + result.error.message);
+      setCategorySaving(false);
+      return;
+    }
+
+    await loadCategories();
+    resetCategoryForm();
+    setCategorySaving(false);
+    alert(wasEditing ? "Category updated successfully." : "Category added successfully.");
+  }
+
+  async function toggleCategory(category) {
+    const { error } = await supabase
+      .from("categories")
+      .update({ is_active: !category.is_active })
+      .eq("id", category.id);
+
+    if (error) {
+      alert("Unable to update category: " + error.message);
+      return;
+    }
+    await loadCategories();
   }
 
   // BUNDLE OFFERS
@@ -2018,6 +2115,17 @@ function Admin() {
         </button>
 
         <button
+          className={`admin-side-link ${section === "categories" ? "selected" : ""}`}
+          onClick={() => {
+            setSection("categories");
+            setSearch("");
+          }}
+        >
+          <span>▧</span> Categories
+          <b>{categories.length}</b>
+        </button>
+
+        <button
           className={`admin-side-link ${section === "flash-sale" ? "selected" : ""}`}
           onClick={() => {
             setSection("flash-sale");
@@ -2058,6 +2166,8 @@ function Admin() {
                 ? "Bundle Offers"
                 : section === "coupons"
                 ? "Coupons"
+                : section === "categories"
+                ? "Categories"
                 : "Flash Sale"}
             </h1>
           </div>
@@ -2737,9 +2847,18 @@ function Admin() {
                       value={productForm.category}
                       onChange={updateProductForm}
                     >
-                      <option value="HOODIES">HOODIES</option>
-                      <option value="SWEATPANTS">SWEATPANTS</option>
-                      <option value="OVERSIZED">OVERSIZED</option>
+                      {(categories.filter((category) => category.is_active).length
+                        ? categories.filter((category) => category.is_active)
+                        : [
+                            { category_key: "HOODIES", name_en: "HOODIES" },
+                            { category_key: "SWEATPANTS", name_en: "SWEATPANTS" },
+                            { category_key: "OVERSIZED", name_en: "OVERSIZED" },
+                          ]
+                      ).map((category) => (
+                        <option key={category.id || category.category_key} value={category.category_key}>
+                          {category.name_en || category.category_key}
+                        </option>
+                      ))}
                     </select>
                   </label>
 
@@ -3409,6 +3528,70 @@ function Admin() {
                 <p style={{ marginTop: "8px", lineHeight: 1.7 }}>
                   Customers can enter a coupon code during checkout. The coupon discount is calculated after the bundle offer discount. Each coupon is validated again by the server before the order is created.
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* CATEGORIES */}
+
+          {section === "categories" && (
+            <div className="admin-section">
+              <div className="admin-section-heading">
+                <div>
+                  <h2>Category Management</h2>
+                  <p>Add and manage the categories shown in product management.</p>
+                </div>
+                <div style={{ padding: "12px 18px", border: "1px solid #333", borderRadius: "8px" }}>
+                  <strong style={{ fontSize: "22px" }}>{categories.length}</strong>
+                  <span style={{ display: "block", fontSize: "10px", letterSpacing: "1px", color: "#999" }}>TOTAL CATEGORIES</span>
+                </div>
+              </div>
+
+              <form onSubmit={saveCategory} style={{ background: "#171717", border: "1px solid #333", borderRadius: "10px", padding: "22px", marginBottom: "24px" }}>
+                <h3 style={{ marginBottom: "18px" }}>{editingCategoryId ? "Edit Category" : "Add New Category"}</h3>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "14px" }}>
+                  <label style={{ display: "grid", gap: "7px" }}>NAME (ENGLISH)
+                    <input value={categoryForm.name_en} onChange={(e) => setCategoryForm((v) => ({ ...v, name_en: e.target.value }))} placeholder="e.g. HOODIES" required />
+                  </label>
+                  <label style={{ display: "grid", gap: "7px" }}>NAME (ARABIC)
+                    <input value={categoryForm.name_ar} onChange={(e) => setCategoryForm((v) => ({ ...v, name_ar: e.target.value }))} placeholder="مثال: هوديز" dir="rtl" required />
+                  </label>
+                  <label style={{ display: "grid", gap: "7px" }}>SORT ORDER
+                    <input type="number" value={categoryForm.sort_order} onChange={(e) => setCategoryForm((v) => ({ ...v, sort_order: e.target.value }))} />
+                  </label>
+                </div>
+                <label style={{ display: "flex", alignItems: "center", gap: "9px", marginTop: "16px" }}>
+                  <input type="checkbox" checked={categoryForm.is_active} onChange={(e) => setCategoryForm((v) => ({ ...v, is_active: e.target.checked }))} style={{ width: "auto" }} />
+                  Category is active
+                </label>
+                <div style={{ display: "flex", gap: "10px", marginTop: "18px", flexWrap: "wrap" }}>
+                  <button type="submit" className="success" disabled={categorySaving}>{categorySaving ? "SAVING..." : editingCategoryId ? "SAVE CHANGES" : "ADD CATEGORY"}</button>
+                  {editingCategoryId && <button type="button" onClick={resetCategoryForm}>CANCEL</button>}
+                </div>
+              </form>
+
+              {categoriesLoading ? <div className="admin-empty">Loading categories...</div> : categories.length === 0 ? (
+                <div className="admin-empty"><h3>No categories yet</h3><p>Add your first category above.</p></div>
+              ) : (
+                <div style={{ display: "grid", gap: "12px" }}>
+                  {categories.map((category) => (
+                    <article key={category.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "16px", flexWrap: "wrap", padding: "18px 20px", background: "#171717", border: "1px solid #333", borderRadius: "9px" }}>
+                      <div>
+                        <strong>{category.name_en}</strong>
+                        <div dir="rtl" style={{ color: "#aaa", marginTop: "5px" }}>{category.name_ar}</div>
+                        <small style={{ color: "#777" }}>KEY: {category.category_key} · ORDER: {category.sort_order}</small>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "9px", flexWrap: "wrap" }}>
+                        <span style={{ color: category.is_active ? "#39c879" : "#e6a23c", fontSize: "11px", fontWeight: 800 }}>{category.is_active ? "ACTIVE" : "DISABLED"}</span>
+                        <button type="button" onClick={() => editCategory(category)}>EDIT</button>
+                        <button type="button" className={category.is_active ? "danger" : "success"} onClick={() => toggleCategory(category)}>{category.is_active ? "DISABLE" : "ACTIVATE"}</button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+              <div style={{ marginTop: "22px", padding: "16px 20px", background: "#171717", border: "1px solid #333", borderRadius: "8px", color: "#aaa", lineHeight: 1.7 }}>
+                Category keys stay unchanged when you edit display names, so existing products remain linked to their original category.
               </div>
             </div>
           )}
