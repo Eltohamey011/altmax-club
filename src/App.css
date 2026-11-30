@@ -2016,22 +2016,24 @@ footer p {
   height: 100%;
 }
 
-/* SUPPORT BUTTON */
+/* SUPPORT BUTTON — MATCH NAV LINKS */
 
 .nav-support-toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 0 !important;
+  gap: 7px;
+  padding: 0 !important;
   background: transparent !important;
   color: #aaa !important;
   border: none !important;
   font-family: inherit;
-  font-size: inherit !important;
-  font-weight: 700;
-  letter-spacing: inherit !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 1.2px !important;
+  line-height: normal;
   cursor: pointer;
-  transition: color 0.25s ease;
+  transition: color 0.3s ease;
 }
 
 .nav-support-toggle:hover,
@@ -2042,7 +2044,7 @@ footer p {
 .nav-support-toggle::after {
   content: "";
   position: absolute;
-  bottom: 2px;
+  bottom: -5px;
   left: 0;
   width: 0;
   height: 1px;
