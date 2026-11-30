@@ -97,7 +97,6 @@ function App() {
     account: isArabic ? "حسابي" : "MY ACCOUNT",
 
     support: isArabic ? "الدعم والتواصل" : "SUPPORT",
-    contactUs: isArabic ? "تواصل معنا" : "CONTACT US",
     whatsapp: isArabic ? "تواصل عبر واتساب" : "CHAT WITH US",
     instagram: isArabic ? "تابعنا على إنستجرام" : "FOLLOW US",
 
@@ -856,14 +855,20 @@ function App() {
   return (
     <div className="app" dir={isArabic ? "rtl" : "ltr"}>
 
-      {/* SUPPORT BAR */}
-      <div className="support-bar">
-        <div className="support-bar-inner">
-          <span className="support-caption">
-            {t.contactUs}
-          </span>
+      {/* NAVBAR */}
+      <header className="navbar">
+        <a href="#home" className="logo">
+          ALTMAX CLUB
+        </a>
 
-          <div className="support-menu-wrapper">
+        <nav>
+          <a href="#home">{t.home}</a>
+          <a href="#shop">{t.shop}</a>
+          <a href="#offers">{t.offers}</a>
+          <a href="#about">{t.about}</a>
+
+          {/* SUPPORT MENU */}
+          <div className="support-menu-wrapper nav-support-wrapper">
             <button
               type="button"
               className={`support-toggle ${supportOpen ? "active" : ""}`}
@@ -871,8 +876,8 @@ function App() {
               aria-expanded={supportOpen}
               aria-haspopup="true"
             >
-              <span className="support-icon">✦</span>
               {t.support}
+
               <span className="support-arrow">
                 {supportOpen ? "−" : "+"}
               </span>
@@ -914,20 +919,6 @@ function App() {
               </div>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* NAVBAR */}
-      <header className="navbar">
-        <a href="#home" className="logo">
-          ALTMAX CLUB
-        </a>
-
-        <nav>
-          <a href="#home">{t.home}</a>
-          <a href="#shop">{t.shop}</a>
-          <a href="#offers">{t.offers}</a>
-          <a href="#about">{t.about}</a>
         </nav>
 
         <div className="nav-actions">

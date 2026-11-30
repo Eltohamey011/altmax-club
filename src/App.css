@@ -2172,3 +2172,26 @@ footer p {
     width: 220px;
   }
 }
+/* SUPPORT INSIDE NAVBAR */
+
+.nav-support-wrapper {
+  display: inline-flex;
+  align-items: center;
+}
+
+.nav-support-wrapper .support-toggle {
+  padding: 7px 10px;
+  font-family: inherit;
+  cursor: pointer;
+  font-size: inherit;
+}
+
+.nav-support-wrapper .support-dropdown {
+  z-index: 9999;
+  top: calc(100% + 15px);
+}
+
+.navbar {
+  position: relative;
+  z-index: 1000;
+}
