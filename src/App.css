@@ -110,19 +110,34 @@ button {
   color: #999;
   font-size: 11px;
   letter-spacing: 4px;
-  margin-bottom: 30px;
+  margin-bottom: 35px;
 }
 
-.hero h1 {
-  font-size: clamp(55px, 9vw, 115px);
+.hero-title-group {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.hero-brand-title {
+  margin: 0;
+  font-size: clamp(64px, 11vw, 150px);
   font-weight: 900;
-  line-height: 0.95;
-  letter-spacing: -7px;
+  line-height: 0.9;
+  letter-spacing: -8px;
+  color: #fff;
 }
 
-.hero h1 span {
+.hero-tagline {
+  margin: 0;
   color: transparent;
-  -webkit-text-stroke: 1.5px white;
+  -webkit-text-stroke: 1px rgba(255, 255, 255, 0.85);
+  font-size: clamp(19px, 3.2vw, 38px);
+  font-weight: 800;
+  letter-spacing: clamp(2px, 0.6vw, 7px);
+  line-height: 1.2;
 }
 
 .hero-description {
@@ -489,17 +504,17 @@ button {
 }
 
 .product-label {
- position: absolute;
-top: 15px;
-left: 15px;
-display: inline-block;
-width: fit-content;
-height: auto;
-background: rgba(0, 0, 0, 0.85);
-padding: 5px 8px;
-font-size: 8px;
-font-weight: 800;
-letter-spacing: 1px;
+  position: absolute;
+  top: 15px;
+  left: 15px;
+  display: inline-block;
+  width: fit-content;
+  height: auto;
+  background: rgba(0, 0, 0, 0.85);
+  padding: 5px 8px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1px;
 }
 
 .product-info {
@@ -796,8 +811,14 @@ footer p {
     padding: 100px 5% 30px;
   }
 
-  .hero h1 {
+  .hero-brand-title {
+    font-size: clamp(48px, 12vw, 82px);
     letter-spacing: -3px;
+  }
+
+  .hero-tagline {
+    font-size: clamp(15px, 4vw, 23px);
+    letter-spacing: 2px;
   }
 
   .hero-bottom {
@@ -916,7 +937,8 @@ footer p {
   font-family: 'Inter', sans-serif;
 }
 
-.app[dir="rtl"] .hero h1 {
+.app[dir="rtl"] .hero-brand-title,
+.app[dir="rtl"] .hero-tagline {
   letter-spacing: 0;
 }
 
@@ -1369,7 +1391,6 @@ footer p {
   background: #282a36;
   color: #c4c9ff;
 }
-
 /* ORDER DETAILS */
 
 .account-order-details {
@@ -1830,6 +1851,7 @@ footer p {
     left: 15px;
   }
 }
+
 /* ALTMAX CLUB IMAGE BANNER */
 
 .product-label {
@@ -1852,6 +1874,7 @@ footer p {
   left: auto;
   right: 15px;
 }
+
 .product-image .product-label {
   position: absolute !important;
   top: 15px !important;
@@ -1874,6 +1897,7 @@ footer p {
   left: auto !important;
   right: 15px !important;
 }
+
 /* ==================================
    ALTMAX CLUB — PREMIUM FLASH SALE
 ================================== */
@@ -2005,6 +2029,7 @@ footer p {
     font-size: 16px;
   }
 }
+
 /* =========================================
    ALTMAX CLUB — PREMIUM NAVBAR SUPPORT
 ========================================= */
@@ -2016,22 +2041,25 @@ footer p {
   height: 100%;
 }
 
-/* SUPPORT BUTTON — MATCH NAV LINKS */
+/* SUPPORT BUTTON — EXACT NAV LINK STYLE */
 
 .nav-support-toggle {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   padding: 0 !important;
+  margin: 0;
   background: transparent !important;
   color: #aaa !important;
   border: none !important;
+  outline: none;
   font-family: inherit;
   font-size: 11px !important;
   font-weight: 700 !important;
   letter-spacing: 1.2px !important;
   line-height: normal;
+  text-transform: none;
   cursor: pointer;
   transition: color 0.3s ease;
 }
@@ -2041,32 +2069,21 @@ footer p {
   color: #fff !important;
 }
 
-.nav-support-toggle::after {
-  content: "";
-  position: absolute;
-  bottom: -5px;
-  left: 0;
-  width: 0;
-  height: 1px;
-  background: #fff;
-  transition: width 0.3s ease;
-}
-
-.nav-support-toggle:hover::after,
-.nav-support-toggle.active::after {
-  width: 100%;
-}
+/* SMALL DROPDOWN INDICATOR */
 
 .nav-support-toggle .support-arrow {
   display: inline-block;
-  font-size: 11px;
+  margin-left: 2px;
   color: #777;
-  transition: transform 0.3s ease, color 0.3s ease;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1;
+  transition: color 0.3s ease;
 }
 
+.nav-support-toggle:hover .support-arrow,
 .nav-support-toggle.active .support-arrow {
   color: #fff;
-  transform: rotate(45deg);
 }
 
 /* DROPDOWN */
@@ -2188,11 +2205,6 @@ footer p {
   transform-origin: top left;
 }
 
-.app[dir="rtl"] .nav-support-toggle::after {
-  left: auto;
-  right: 0;
-}
-
 /* TABLET */
 
 @media (max-width: 900px) {
@@ -2209,13 +2221,14 @@ footer p {
   }
 
   .nav-support-toggle {
-    padding: 7px 0 !important;
+    padding: 0 !important;
     font-size: 9px !important;
-    gap: 5px;
+    letter-spacing: 0 !important;
+    gap: 4px;
   }
 
   .nav-support-toggle .support-arrow {
-    font-size: 10px;
+    font-size: 8px;
   }
 
   .nav-support-wrapper .support-dropdown {

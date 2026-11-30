@@ -33,7 +33,6 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
 
-  // تحديث الوقت لمتابعة انتهاء Flash Sale تلقائيًا
   const [currentTime, setCurrentTime] = useState(Date.now());
 
   useEffect(() => {
@@ -44,7 +43,6 @@ function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // PRODUCT IMAGE GALLERY
   const [selectedProductImages, setSelectedProductImages] = useState({});
   const [imagePreview, setImagePreview] = useState(null);
 
@@ -77,7 +75,6 @@ function App() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileKey, setTurnstileKey] = useState(0);
 
-  // Coupon states
   const [couponInput, setCouponInput] = useState("");
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
   const [couponDiscountPercent, setCouponDiscountPercent] = useState(0);
@@ -241,7 +238,6 @@ function App() {
     payment: "Cash on Delivery",
   });
 
-  // تحميل المنتجات والعروض
   useEffect(() => {
     async function fetchStoreData() {
       try {
@@ -315,7 +311,6 @@ function App() {
     fetchStoreData();
   }, []);
 
-  // جلب طلبات العميل
   async function fetchMyOrders(userId) {
     if (!userId) {
       setMyOrders([]);
@@ -367,7 +362,6 @@ function App() {
     }
   }
 
-  // إلغاء طلب العميل
   async function cancelCustomerOrder(orderId) {
     if (!user || cancellingOrderId) return;
 
@@ -408,7 +402,6 @@ function App() {
     }
   }
 
-  // التحقق من المستخدم وصلاحيات الأدمن
   useEffect(() => {
     let mounted = true;
 
@@ -454,7 +447,6 @@ function App() {
     };
   }, []);
 
-  // تسجيل الدخول وإنشاء الحساب
   async function handleAuth(e) {
     e.preventDefault();
 
@@ -515,7 +507,6 @@ function App() {
     }
   }
 
-  // تسجيل الخروج
   async function handleLogout() {
     const { error } = await supabase.auth.signOut();
 
@@ -530,7 +521,6 @@ function App() {
     setAuthPassword("");
   }
 
-  // فتح نافذة الحساب
   async function openAccount() {
     setAccountOpen(true);
     setAuthMessage("");
@@ -542,7 +532,6 @@ function App() {
     }
   }
 
-  // إغلاق النوافذ بزر Escape
   useEffect(() => {
     function handleEscape(e) {
       if (e.key === "Escape") {
@@ -575,7 +564,6 @@ function App() {
     0
   );
 
-  // حساب المجموع باستخدام سعر Flash Sale الفعّال
   const subtotal = Number(
     cart
       .reduce(
@@ -620,7 +608,6 @@ function App() {
     ).toFixed(2)
   );
 
-  // تطبيق الكوبون
   async function applyCoupon() {
     const code = couponInput.trim().toUpperCase();
 
@@ -684,7 +671,6 @@ function App() {
     }
   }
 
-  // إزالة الكوبون
   function removeCoupon() {
     setAppliedCouponCode("");
     setCouponDiscountPercent(0);
@@ -692,7 +678,6 @@ function App() {
     setCouponMessage("");
   }
 
-  // إضافة المنتج للسلة
   function addToCart(product) {
     const options = selectedOptions[product.id] || {};
 
@@ -743,7 +728,6 @@ function App() {
     setTurnstileKey((current) => current + 1);
   }
 
-  // إرسال الطلب
   async function submitOrder(e) {
     e.preventDefault();
 
@@ -871,7 +855,7 @@ function App() {
           <div className="support-menu-wrapper nav-support-wrapper">
             <button
               type="button"
-              className={`support-toggle ${supportOpen ? "active" : ""}`}
+              className={`support-toggle nav-support-toggle ${supportOpen ? "active" : ""}`}
               onClick={() => setSupportOpen((current) => !current)}
               aria-expanded={supportOpen}
               aria-haspopup="true"
@@ -1309,11 +1293,15 @@ function App() {
             {t.heroSubtitle}
           </p>
 
-          <h1>
-            NOT MADE TO
-            <br />
-            <span>BLEND IN.</span>
-          </h1>
+          <div className="hero-title-group">
+            <h1 className="hero-brand-title">
+              ALTMAX CLUB
+            </h1>
+
+            <p className="hero-tagline">
+              NOT MADE TO BLEND IN.
+            </p>
+          </div>
 
           <p className="hero-description">
             {t.heroDescription}
@@ -1638,7 +1626,6 @@ function App() {
                   </p>
                 )}
 
-                {/* COUPON INPUT */}
                 <div className="coupon-box">
                   <h3>{t.couponTitle}</h3>
 
