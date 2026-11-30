@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
 import "./Admin.css";
 
 function Admin() {
@@ -22,7 +24,6 @@ function Admin() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [newOrdersOnly, setNewOrdersOnly] = useState(false);
 
-  // Notifications
   const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
 
@@ -55,7 +56,6 @@ function Admin() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Listen for new orders in real time
   useEffect(() => {
     if (!isAdmin) return;
 
@@ -229,6 +229,15 @@ function Admin() {
     return product?.image_url || "";
   }
 
+  const formatDate = (date) =>
+    new Date(date).toLocaleString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
   // PRINT INVOICE
   function printInvoice(order, items) {
     const printWindow = window.open(
@@ -284,9 +293,7 @@ function Admin() {
         <title>ALTMAX CLUB - Invoice</title>
 
         <style>
-          * {
-            box-sizing: border-box;
-          }
+          * { box-sizing: border-box; }
 
           body {
             font-family: Arial, sans-serif;
@@ -310,9 +317,7 @@ function Admin() {
             letter-spacing: 2px;
           }
 
-          .logo span {
-            color: #777;
-          }
+          .logo span { color: #777; }
 
           .tagline {
             font-size: 10px;
@@ -320,18 +325,14 @@ function Admin() {
             margin-top: 6px;
           }
 
-          .invoice-title {
-            text-align: right;
-          }
+          .invoice-title { text-align: right; }
 
           .invoice-title h1 {
             margin: 0;
             font-size: 27px;
           }
 
-          .invoice-title p {
-            font-size: 12px;
-          }
+          .invoice-title p { font-size: 12px; }
 
           .details {
             display: grid;
@@ -390,9 +391,7 @@ function Admin() {
           }
 
           @media print {
-            body {
-              padding: 10px;
-            }
+            body { padding: 10px; }
 
             @page {
               size: A4;
@@ -462,14 +461,8 @@ function Admin() {
           <div>
             <h3>PAYMENT INFORMATION</h3>
             <p>Method: ${escapeHTML(order.payment_method)}</p>
-            <p>
-              Payment Status:
-              ${escapeHTML(order.payment_status || "pending")}
-            </p>
-            <p>
-              Order Status:
-              ${escapeHTML(order.status || "pending")}
-            </p>
+            <p>Payment Status: ${escapeHTML(order.payment_status || "pending")}</p>
+            <p>Order Status: ${escapeHTML(order.status || "pending")}</p>
           </div>
 
           <div class="total">
@@ -491,6 +484,286 @@ function Admin() {
     `);
 
     printWindow.document.close();
+  }
+
+  // DOWNLOAD PDF INVOICE - ARABIC SUPPORT
+  async function downloadInvoice(order, items) {
+    try {
+      const doc = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+      });
+
+      // Load Arabic font
+      const fontResponse = await fetch(
+        "/fonts/NotoSansArabic-Regular.ttf"
+      );
+
+      if (!fontResponse.ok) {
+        throw new Error("Arabic font could not be loaded.");
+      }
+
+      const fontBytes = new Uint8Array(
+        await fontResponse.arrayBuffer()
+      );
+
+      let fontBinary = "";
+
+      for (let i = 0; i < fontBytes.length; i++) {
+        fontBinary += String.fromCharCode(fontBytes[i]);
+      }
+
+      doc.addFileToVFS(
+        "NotoSansArabic-Regular.ttf",
+        btoa(fontBinary)
+      );
+
+      doc.addFont(
+        "NotoSansArabic-Regular.ttf",
+        "NotoSansArabic",
+        "normal"
+      );
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const orderNumber = String(order.id).slice(0, 8).toUpperCase();
+
+      // Helper for Arabic text
+      const arabicText = (value) => {
+        const text = String(value ?? "—");
+
+        if (typeof doc.processArabic === "function") {
+          return doc.processArabic(text);
+        }
+
+        return text;
+      };
+
+      // Header
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(25);
+      doc.text("ALTMAX CLUB", 14, 22);
+
+      doc.setFontSize(9);
+      doc.setFont("helvetica", "normal");
+      doc.text("WEAR THE DIFFERENCE.", 14, 29);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(20);
+      doc.text("INVOICE", pageWidth - 14, 22, {
+        align: "right",
+      });
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.text(`ORDER #${orderNumber}`, pageWidth - 14, 29, {
+        align: "right",
+      });
+
+      doc.text(
+        `Date: ${formatDate(order.created_at)}`,
+        pageWidth - 14,
+        35,
+        { align: "right" }
+      );
+
+      doc.setLineWidth(0.7);
+      doc.line(14, 42, pageWidth - 14, 42);
+
+      // Customer and delivery headings
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("CUSTOMER DETAILS", 14, 53);
+      doc.text("DELIVERY DETAILS", 110, 53);
+
+      // Customer information
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+
+      doc.text("Name:", 14, 61);
+      doc.text(`Phone: ${String(order.phone || "—")}`, 14, 75);
+      doc.text(`Email: ${String(order.email || "—")}`, 14, 82);
+
+      // Arabic customer name
+      doc.setFont("NotoSansArabic", "normal");
+      doc.setFontSize(10);
+      doc.text(
+        arabicText(order.customer_name || "—"),
+        99,
+        61,
+        {
+          align: "right",
+          maxWidth: 85,
+        }
+      );
+
+      // Delivery information
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.text("Address:", 110, 61);
+      doc.text("City:", 110, 75);
+      doc.text("Country:", 110, 89);
+
+      doc.setFont("NotoSansArabic", "normal");
+      doc.setFontSize(10);
+
+      doc.text(
+        arabicText(order.address || "—"),
+        pageWidth - 14,
+        61,
+        {
+          align: "right",
+          maxWidth: 85,
+        }
+      );
+
+      doc.text(
+        arabicText(order.city || "—"),
+        pageWidth - 14,
+        75,
+        {
+          align: "right",
+          maxWidth: 85,
+        }
+      );
+
+      doc.text(
+        arabicText(order.country || "—"),
+        pageWidth - 14,
+        89,
+        {
+          align: "right",
+          maxWidth: 85,
+        }
+      );
+
+      // Order items
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("ORDER ITEMS", 14, 105);
+
+      const tableRows = items.map((item) => [
+        String(item.product_name || "—"),
+        String(item.size || "—"),
+        String(item.color || "—"),
+        String(item.quantity || 0),
+        `EGP ${Number(item.price).toLocaleString("en-EG")}`,
+        `EGP ${(
+          Number(item.price) * Number(item.quantity)
+        ).toLocaleString("en-EG")}`,
+      ]);
+
+      autoTable(doc, {
+        startY: 111,
+        head: [[
+          "PRODUCT",
+          "SIZE",
+          "COLOR",
+          "QTY",
+          "PRICE",
+          "SUBTOTAL",
+        ]],
+        body: tableRows.length
+          ? tableRows
+          : [["No items", "—", "—", "—", "—", "—"]],
+        theme: "grid",
+        styles: {
+          font: "helvetica",
+          fontSize: 8,
+          cellPadding: 3,
+          overflow: "linebreak",
+        },
+        headStyles: {
+          fillColor: [17, 17, 17],
+          textColor: [255, 255, 255],
+          fontStyle: "bold",
+        },
+        columnStyles: {
+          0: { cellWidth: 48 },
+          1: { cellWidth: 20 },
+          2: { cellWidth: 25 },
+          3: { cellWidth: 15 },
+          4: { cellWidth: 32 },
+          5: { cellWidth: 35 },
+        },
+        margin: {
+          left: 14,
+          right: 14,
+        },
+      });
+
+      let finalY = doc.lastAutoTable.finalY + 15;
+
+      if (finalY > 240) {
+        doc.addPage();
+        finalY = 25;
+      }
+
+      // Payment information
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("PAYMENT INFORMATION", 14, finalY);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+
+      doc.text(
+        `Method: ${String(order.payment_method || "—")}`,
+        14,
+        finalY + 8
+      );
+
+      doc.text(
+        `Payment Status: ${String(order.payment_status || "pending")}`,
+        14,
+        finalY + 15
+      );
+
+      doc.text(
+        `Order Status: ${String(order.status || "pending")}`,
+        14,
+        finalY + 22
+      );
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(16);
+
+      doc.text(
+        `TOTAL: EGP ${Number(order.total).toLocaleString("en-EG")}`,
+        pageWidth - 14,
+        finalY + 12,
+        { align: "right" }
+      );
+
+      // Footer
+      const pageCount = doc.internal.getNumberOfPages();
+
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i);
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8);
+
+        doc.text(
+          "ALTMAX CLUB - NOT MADE TO BLEND IN.",
+          pageWidth / 2,
+          285,
+          { align: "center" }
+        );
+
+        doc.text(
+          `Page ${i} of ${pageCount}`,
+          pageWidth - 14,
+          285,
+          { align: "right" }
+        );
+      }
+
+      doc.save(`ALTMAX-INVOICE-${orderNumber}.pdf`);
+    } catch (error) {
+      console.error("PDF invoice error:", error);
+      alert("Unable to generate PDF invoice. Please try again.");
+    }
   }
 
   async function updateOrderStatus(id, status) {
@@ -688,7 +961,6 @@ function Admin() {
     await loadProducts();
   }
 
-  // Orders filtering
   const filteredOrders = orders.filter((order) => {
     const term = search.toLowerCase().trim();
 
@@ -709,15 +981,6 @@ function Admin() {
   const filteredProducts = products.filter((product) =>
     (product.name || "").toLowerCase().includes(search.toLowerCase())
   );
-
-  const formatDate = (date) =>
-    new Date(date).toLocaleString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
 
   if (loading) {
     return (
@@ -1187,7 +1450,6 @@ function Admin() {
                           )}
                         </div>
 
-                        {/* PRINT INVOICE BUTTON */}
                         <div className="admin-invoice-action">
                           <button
                             type="button"
@@ -1195,6 +1457,14 @@ function Admin() {
                             onClick={() => printInvoice(order, items)}
                           >
                             PRINT INVOICE ↗
+                          </button>
+
+                          <button
+                            type="button"
+                            className="admin-download-invoice-btn"
+                            onClick={() => downloadInvoice(order, items)}
+                          >
+                            DOWNLOAD PDF ↓
                           </button>
                         </div>
 
@@ -1408,7 +1678,7 @@ function Admin() {
                     <div>
                       <strong>Product is active</strong>
                       <small>
-                        Visible to customers in the store
+                        Visible to customers in your store
                       </small>
                     </div>
                   </label>
