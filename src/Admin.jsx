@@ -46,6 +46,10 @@ function Admin() {
 
   const [section, setSection] = useState("dashboard");
   const [editingProduct, setEditingProduct] = useState(null);
+
+  const [flashSaleDrafts, setFlashSaleDrafts] = useState({});
+  const [flashSaleSavingId, setFlashSaleSavingId] = useState(null);
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [newOrdersOnly, setNewOrdersOnly] = useState(false);
@@ -996,7 +1000,7 @@ function Admin() {
   async function downloadInvoice(order, items) {
     try {
       const doc = new jsPDF({
-        orientation: "portrait",
+                orientation: "portrait",
         unit: "mm",
         format: "a4",
       });
@@ -1685,6 +1689,113 @@ function Admin() {
     await loadProducts();
   }
 
+  // FLASH SALE MANAGEMENT
+
+  function getFlashSaleDraft(product) {
+    if (flashSaleDrafts[product.id]) return flashSaleDrafts[product.id];
+
+    let localEnd = "";
+    if (product.sale_end_at) {
+      const date = new Date(product.sale_end_at);
+      if (!Number.isNaN(date.getTime())) {
+        const offset = date.getTimezoneOffset() * 60000;
+        localEnd = new Date(date.getTime() - offset).toISOString().slice(0, 16);
+      }
+    }
+
+    return {
+      sale_price: product.sale_price ?? "",
+      sale_end_at: localEnd,
+    };
+  }
+
+  function updateFlashSaleDraft(productId, field, value) {
+    setFlashSaleDrafts((current) => ({
+      ...current,
+      [productId]: {
+        ...(current[productId] || {}),
+        [field]: value,
+      },
+    }));
+  }
+
+  async function saveFlashSale(product) {
+    const draft = getFlashSaleDraft(product);
+    const salePrice = Number(draft.sale_price);
+    const originalPrice = Number(product.price);
+    const endDate = new Date(draft.sale_end_at);
+
+    if (!draft.sale_price || !Number.isFinite(salePrice) || salePrice <= 0) {
+      alert("Please enter a valid Flash Sale price greater than 0.");
+      return;
+    }
+
+    if (salePrice >= originalPrice) {
+      alert("Flash Sale price must be lower than the original product price.");
+      return;
+    }
+
+    if (!draft.sale_end_at || Number.isNaN(endDate.getTime()) || endDate.getTime() <= Date.now()) {
+      alert("Please choose a valid expiration date and time in the future.");
+      return;
+    }
+
+    setFlashSaleSavingId(product.id);
+
+    const { error } = await supabase
+      .from("products")
+      .update({
+        sale_price: salePrice,
+        sale_end_at: endDate.toISOString(),
+      })
+      .eq("id", product.id);
+
+    if (error) {
+      console.error(error);
+      alert("Unable to save Flash Sale: " + error.message);
+      setFlashSaleSavingId(null);
+      return;
+    }
+
+    setFlashSaleDrafts((current) => {
+      const updated = { ...current };
+      delete updated[product.id];
+      return updated;
+    });
+
+    await loadProducts();
+    setFlashSaleSavingId(null);
+    alert("Flash Sale saved successfully.");
+  }
+
+  async function removeFlashSale(product) {
+    if (!window.confirm(`Remove the Flash Sale from ${product.name}?`)) return;
+
+    setFlashSaleSavingId(product.id);
+
+    const { error } = await supabase
+      .from("products")
+      .update({ sale_price: null, sale_end_at: null })
+      .eq("id", product.id);
+
+    if (error) {
+      console.error(error);
+      alert("Unable to remove Flash Sale: " + error.message);
+      setFlashSaleSavingId(null);
+      return;
+    }
+
+    setFlashSaleDrafts((current) => {
+      const updated = { ...current };
+      delete updated[product.id];
+      return updated;
+    });
+
+    await loadProducts();
+    setFlashSaleSavingId(null);
+    alert("Flash Sale removed.");
+  }
+
   // FILTERS
 
   const filteredOrders = orders.filter((order) => {
@@ -1716,6 +1827,17 @@ function Admin() {
       String(offer.discount_percent).includes(term)
     );
   });
+
+  const filteredFlashSaleProducts = products.filter((product) =>
+    (product.name || "").toLowerCase().includes(search.toLowerCase())
+  );
+
+  const activeFlashSaleCount = products.filter(
+    (product) =>
+      Number(product.sale_price) > 0 &&
+      product.sale_end_at &&
+      new Date(product.sale_end_at).getTime() > Date.now()
+  ).length;
 
   const filteredCoupons = coupons.filter((coupon) => {
     const term = search.toLowerCase().trim();
@@ -1866,8 +1988,19 @@ function Admin() {
           <b>{coupons.length}</b>
         </button>
 
+        <button
+          className={`admin-side-link ${section === "flash-sale" ? "selected" : ""}`}
+          onClick={() => {
+            setSection("flash-sale");
+            setSearch("");
+          }}
+        >
+          <span>⚡</span> Flash Sale
+          <b>{activeFlashSaleCount}</b>
+        </button>
+
         <div className="admin-sidebar-bottom">
-          <div className="admin-profile">
+                      <div className="admin-profile">
             <div className="admin-avatar">A</div>
             <div>
               <strong>Administrator</strong>
@@ -1894,7 +2027,9 @@ function Admin() {
                 ? "Products"
                 : section === "offers"
                 ? "Bundle Offers"
-                : "Coupons"}
+                : section === "coupons"
+                ? "Coupons"
+                : "Flash Sale"}
             </h1>
           </div>
 
@@ -2456,7 +2591,7 @@ function Admin() {
                             type="button"
                             className="admin-delete-order-btn"
                             onClick={() => deleteOrder(order.id)}
-                            disabled={deletingOrderId !== null}
+                            disabled={deletingOrderId === order.id}
                           >
                             {deletingOrderId === order.id
                               ? "DELETING..."
@@ -3242,6 +3377,142 @@ function Admin() {
                   Customers can enter a coupon code during checkout. The coupon discount is calculated after the bundle offer discount. Each coupon is validated again by the server before the order is created.
                 </p>
               </div>
+            </div>
+          )}
+
+          {/* FLASH SALE */}
+
+          {section === "flash-sale" && (
+            <div className="admin-section">
+              <div className="admin-section-heading">
+                <div>
+                  <h2>Flash Sale Management</h2>
+                  <p>Set a special price and expiration time for individual products.</p>
+                </div>
+                <div style={{ padding: "12px 18px", border: "1px solid #333", borderRadius: "8px" }}>
+                  <strong style={{ fontSize: "22px" }}>{activeFlashSaleCount}</strong>
+                  <span style={{ display: "block", fontSize: "10px", letterSpacing: "1px", color: "#999" }}>ACTIVE SALES</span>
+                </div>
+              </div>
+
+              <div style={{ marginBottom: "22px", padding: "16px 20px", background: "#171717", border: "1px solid #333", borderRadius: "8px" }}>
+                <strong>How Flash Sale works</strong>
+                <p style={{ marginTop: "7px", color: "#aaa", lineHeight: 1.7 }}>
+                  The sale price is available until its expiration time. After it expires, the original product price applies automatically. You can update or remove a sale at any time.
+                </p>
+              </div>
+
+              {filteredFlashSaleProducts.length === 0 ? (
+                <div className="admin-empty">
+                  <h3>No products found</h3>
+                  <p>Try another search term.</p>
+                </div>
+              ) : (
+                <div className="admin-products-grid">
+                  {filteredFlashSaleProducts.map((product) => {
+                    const draft = getFlashSaleDraft(product);
+                    const hasSale = Number(product.sale_price) > 0 && product.sale_end_at;
+                    const isActiveSale =
+                      hasSale && new Date(product.sale_end_at).getTime() > Date.now();
+                    const isExpiredSale =
+                      hasSale && new Date(product.sale_end_at).getTime() <= Date.now();
+                    const discountPercent = hasSale && Number(product.price) > 0
+                      ? Math.round((1 - Number(product.sale_price) / Number(product.price)) * 100)
+                      : 0;
+
+                    return (
+                      <article className="admin-product-card" key={product.id}>
+                        <div style={{ position: "relative", width: "100%", minHeight: "180px", background: "#171717", overflow: "hidden" }}>
+                          {(product.image_urls?.[0] || product.image_url) ? (
+                            <img
+                              src={product.image_urls?.[0] || product.image_url}
+                              alt={product.name}
+                              style={{ display: "block", width: "100%", height: "220px", objectFit: "cover" }}
+                            />
+                          ) : (
+                            <div style={{ minHeight: "180px", display: "grid", placeItems: "center", background: "#171717", color: "#777" }}>
+                              NO IMAGE
+                            </div>
+                          )}
+                          {isActiveSale && (
+                            <span style={{ position: "absolute", top: "12px", left: "12px", padding: "6px 9px", background: "#d71920", color: "#fff", fontSize: "10px", fontWeight: 800, letterSpacing: "1px" }}>
+                              FLASH SALE
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="admin-product-details" style={{ padding: "20px" }}>
+                          <span>PRODUCT #{product.id}</span>
+                          <h3 style={{ margin: "8px 0 12px" }}>{product.name}</h3>
+
+                          <p style={{ marginBottom: "8px" }}>
+                            Original price: <strong>{formatMoney(product.price)}</strong>
+                          </p>
+
+                          <p style={{ marginBottom: "14px" }}>
+                            Status:{" "}
+                            <strong style={{ color: isActiveSale ? "#39c879" : isExpiredSale ? "#e6a23c" : "#aaa" }}>
+                              {isActiveSale ? "ACTIVE" : isExpiredSale ? "EXPIRED" : "NOT RUNNING"}
+                            </strong>
+                            {isActiveSale && <span style={{ marginLeft: "8px", color: "#39c879" }}>{discountPercent}% OFF</span>}
+                          </p>
+
+                          {hasSale && (
+                            <p style={{ marginBottom: "14px", fontSize: "12px", color: "#999" }}>
+                              Current sale: {formatMoney(product.sale_price)} · Ends: {formatDate(product.sale_end_at)}
+                            </p>
+                          )}
+
+                          <label style={{ display: "block", marginBottom: "7px", fontSize: "10px", letterSpacing: "1px" }}>
+                            FLASH SALE PRICE (EGP)
+                          </label>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            value={draft.sale_price}
+                            onChange={(e) => updateFlashSaleDraft(product.id, "sale_price", e.target.value)}
+                            placeholder="Enter sale price"
+                            style={{ width: "100%", marginBottom: "14px" }}
+                          />
+
+                          <label style={{ display: "block", marginBottom: "7px", fontSize: "10px", letterSpacing: "1px" }}>
+                            SALE END DATE & TIME
+                          </label>
+                          <input
+                            type="datetime-local"
+                            value={draft.sale_end_at}
+                            onChange={(e) => updateFlashSaleDraft(product.id, "sale_end_at", e.target.value)}
+                            style={{ width: "100%", marginBottom: "16px" }}
+                          />
+
+                          <div className="admin-product-actions" style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                            <button
+                              type="button"
+                              className="success"
+                              disabled={flashSaleSavingId === product.id}
+                              onClick={() => saveFlashSale(product)}
+                            >
+                              {flashSaleSavingId === product.id ? "SAVING..." : hasSale ? "UPDATE SALE" : "START SALE"}
+                            </button>
+
+                            {hasSale && (
+                              <button
+                                type="button"
+                                className="danger"
+                                disabled={flashSaleSavingId === product.id}
+                                onClick={() => removeFlashSale(product)}
+                              >
+                                REMOVE SALE
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
