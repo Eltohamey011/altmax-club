@@ -933,3 +933,637 @@ footer p {
   left: auto;
   right: 15px;
 }
+/* ==================================
+   ALTMAX CLUB — ACCOUNT MODAL
+================================== */
+
+/* ACCOUNT BUTTON */
+
+.account-nav-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  background: transparent;
+  color: #fff;
+  border: 1px solid #444;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  transition: 0.3s;
+}
+
+.account-nav-button:hover {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
+
+/* OVERLAY */
+
+.account-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.88);
+  backdrop-filter: blur(12px);
+  overflow-y: auto;
+  animation: accountFade 0.25s ease;
+}
+
+@keyframes accountFade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* MODAL */
+
+.account-modal {
+  position: relative;
+  width: 100%;
+  max-width: 490px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 45px;
+  background:
+    radial-gradient(ellipse at top, #252525 0%, #111 40%, #0b0b0b 100%);
+  border: 1px solid #383838;
+  box-shadow: 0 25px 100px rgba(0, 0, 0, 0.8);
+  animation: accountSlide 0.3s ease;
+}
+
+@keyframes accountSlide {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* CLOSE BUTTON */
+
+.account-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 35px;
+  height: 35px;
+  background: transparent;
+  color: #888;
+  border: 1px solid #444;
+  font-size: 15px;
+  transition: 0.3s;
+}
+
+.account-close:hover {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
+
+/* BRAND */
+
+.account-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 45px;
+}
+
+.account-brand span {
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.account-brand small {
+  color: #777;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+/* HEADINGS */
+
+.account-heading,
+.account-welcome {
+  margin-bottom: 30px;
+}
+
+.account-heading > p,
+.account-welcome > p {
+  color: #999;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  margin-bottom: 13px;
+}
+
+.account-heading h2,
+.account-welcome h2 {
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: -1.5px;
+  margin-bottom: 12px;
+}
+
+.account-heading > span,
+.account-welcome > span {
+  display: block;
+  color: #999;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+/* TABS */
+
+.account-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid #383838;
+  margin-bottom: 28px;
+}
+
+.account-tabs button {
+  padding: 15px 5px;
+  background: transparent;
+  color: #777;
+  border: none;
+  border-bottom: 2px solid transparent;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  transition: 0.3s;
+}
+
+.account-tabs button.active {
+  color: #fff;
+  border-bottom-color: #fff;
+}
+
+.account-tabs button:hover {
+  color: #fff;
+}
+
+/* FORM */
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.account-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #aaa;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.account-form input {
+  width: 100%;
+  padding: 16px;
+  background: #080808;
+  color: #fff;
+  border: 1px solid #383838;
+  outline: none;
+  font-size: 12px;
+  transition: 0.3s;
+}
+
+.account-form input:focus {
+  border-color: #fff;
+}
+
+.account-form input::placeholder {
+  color: #555;
+}
+
+/* PASSWORD */
+
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field input {
+  padding-right: 75px;
+}
+
+.password-field button {
+  position: absolute;
+  right: 12px;
+  background: transparent;
+  color: #888;
+  border: none;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+.password-field button:hover {
+  color: #fff;
+}
+
+/* SUBMIT */
+
+.account-submit {
+  width: 100%;
+  padding: 17px;
+  margin-top: 8px;
+  background: #fff;
+  color: #000;
+  border: 1px solid #fff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  transition: 0.3s;
+}
+
+.account-submit:hover {
+  background: transparent;
+  color: #fff;
+}
+
+.account-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* MESSAGE */
+
+.account-message {
+  margin-top: 20px;
+  padding: 13px;
+  background: #151515;
+  border: 1px solid #383838;
+  color: #ddd;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.account-footer-text {
+  margin-top: 35px;
+  text-align: center;
+  color: #555;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+/* CUSTOMER DASHBOARD */
+
+.account-dashboard {
+  width: 100%;
+}
+
+.account-welcome > span {
+  word-break: break-word;
+}
+
+.admin-account-badge {
+  padding: 13px;
+  margin-bottom: 25px;
+  background: #151515;
+  border: 1px solid #555;
+  color: #ddd;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+/* ORDERS HEADING */
+
+.orders-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding-bottom: 15px;
+  margin-bottom: 15px;
+  border-bottom: 1px solid #383838;
+}
+
+.orders-heading h3 {
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.orders-heading button {
+  padding: 8px 12px;
+  background: transparent;
+  border: 1px solid #444;
+  color: #aaa;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.orders-heading button:hover {
+  border-color: #fff;
+  color: #fff;
+}
+
+/* EMPTY ORDERS */
+
+.account-empty {
+  padding: 35px 15px;
+  text-align: center;
+  background: #111;
+  border: 1px solid #292929;
+}
+
+.account-empty > span {
+  display: block;
+  font-size: 35px;
+  color: #777;
+  margin-bottom: 15px;
+}
+
+.account-empty h4 {
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.account-empty p {
+  color: #777;
+  font-size: 10px;
+  line-height: 1.8;
+}
+
+/* ORDERS LIST */
+
+.account-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  max-height: 350px;
+  overflow-y: auto;
+}
+
+.account-order-card {
+  padding: 17px;
+  background: #111;
+  border: 1px solid #303030;
+}
+
+.account-order-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #292929;
+}
+
+.account-order-top > span:first-child {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+/* ORDER STATUS */
+
+.order-status {
+  padding: 6px 9px;
+  background: #252525;
+  color: #ddd;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.status-delivered {
+  background: #16331f;
+  color: #a5e5b4;
+}
+
+.status-cancelled {
+  background: #351919;
+  color: #ffaaaa;
+}
+
+.status-processing,
+.status-shipped {
+  background: #282a36;
+  color: #c4c9ff;
+}
+
+/* ORDER DETAILS */
+
+.account-order-details {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+  padding: 17px 0;
+}
+
+.account-order-details > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.account-order-details small {
+  color: #777;
+  font-size: 9px;
+}
+
+.account-order-details strong {
+  color: #ddd;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.account-order-discount {
+  padding: 10px 0;
+  color: #aaa;
+  border-top: 1px solid #292929;
+  font-size: 10px;
+}
+
+.account-order-items {
+  padding-top: 12px;
+  border-top: 1px solid #292929;
+}
+
+.account-order-items p {
+  color: #888;
+  font-size: 10px;
+  line-height: 1.8;
+}
+
+/* ADMIN BUTTON */
+
+.account-admin-button {
+  width: 100%;
+  padding: 16px;
+  margin-top: 22px;
+  background: #fff;
+  color: #000;
+  border: 1px solid #fff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  transition: 0.3s;
+}
+
+.account-admin-button:hover {
+  background: transparent;
+  color: #fff;
+}
+
+/* LOGOUT */
+
+.account-logout {
+  width: 100%;
+  padding: 14px;
+  margin-top: 15px;
+  background: transparent;
+  color: #aaa;
+  border: 1px solid #333;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  transition: 0.3s;
+}
+
+.account-logout:hover {
+  color: #fff;
+  border-color: #fff;
+}
+
+/* SCROLLBAR */
+
+.account-modal::-webkit-scrollbar,
+.account-orders::-webkit-scrollbar {
+  width: 5px;
+}
+
+.account-modal::-webkit-scrollbar-thumb,
+.account-orders::-webkit-scrollbar-thumb {
+  background: #444;
+}
+
+.account-modal::-webkit-scrollbar-track,
+.account-orders::-webkit-scrollbar-track {
+  background: #111;
+}
+
+/* RTL SUPPORT */
+
+.app[dir="rtl"] .account-modal {
+  text-align: right;
+}
+
+.app[dir="rtl"] .account-close {
+  right: auto;
+  left: 18px;
+}
+
+.app[dir="rtl"] .password-field input {
+  padding-right: 16px;
+  padding-left: 75px;
+}
+
+.app[dir="rtl"] .password-field button {
+  right: auto;
+  left: 12px;
+}
+
+.app[dir="rtl"] .account-order-top {
+  direction: rtl;
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+  .account-overlay {
+    padding: 12px;
+  }
+
+  .account-modal {
+    max-height: calc(100vh - 24px);
+    padding: 30px 22px;
+  }
+
+  .account-brand {
+    margin-bottom: 35px;
+  }
+
+  .account-heading h2,
+  .account-welcome h2 {
+    font-size: 29px;
+  }
+
+  .account-order-details {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .account-nav-button {
+    padding: 9px 10px;
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 380px) {
+  .account-modal {
+    padding: 28px 17px;
+  }
+
+  .account-heading h2,
+  .account-welcome h2 {
+    font-size: 25px;
+  }
+}
+.customer-cancel-order {
+  width: 100%;
+  margin-top: 18px;
+  padding: 13px 18px;
+  background: transparent;
+  color: #ff5b5b;
+  border: 1px solid rgba(255, 91, 91, 0.45);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: 0.25s ease;
+}
+
+.customer-cancel-order:hover:not(:disabled) {
+  background: #ff5b5b;
+  color: #fff;
+  border-color: #ff5b5b;
+}
+
+.customer-cancel-order:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.account-message {
+  margin: 15px 0;
+  padding: 12px 15px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+  line-height: 1.7;
+}

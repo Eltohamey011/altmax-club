@@ -10,6 +10,21 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
 
+  const [user, setUser] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [authMode, setAuthMode] = useState("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [myOrders, setMyOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [cancellingOrderId, setCancellingOrderId] = useState(null);
+
   const [bundleOffers, setBundleOffers] = useState([]);
 
   const [cart, setCart] = useState([]);
@@ -34,7 +49,33 @@ function App() {
     offers: isArabic ? "العروض" : "OFFERS",
     about: isArabic ? "من نحن" : "ABOUT",
     cart: isArabic ? "السلة" : "CART",
+    account: isArabic ? "حسابي" : "MY ACCOUNT",
+
+    login: isArabic ? "تسجيل الدخول" : "SIGN IN",
+    signup: isArabic ? "إنشاء حساب جديد" : "CREATE ACCOUNT",
+    logout: isArabic ? "تسجيل الخروج" : "SIGN OUT",
+    email: isArabic ? "البريد الإلكتروني" : "EMAIL ADDRESS",
+    password: isArabic ? "كلمة المرور" : "PASSWORD",
+    myOrders: isArabic ? "طلباتي" : "MY ORDERS",
+    noOrders: isArabic ? "لا توجد طلبات حتى الآن." : "NO ORDERS YET.",
+    orderStatus: isArabic ? "حالة الطلب" : "ORDER STATUS",
+    paymentStatus: isArabic ? "حالة الدفع" : "PAYMENT STATUS",
+    orderDate: isArabic ? "تاريخ الطلب" : "ORDER DATE",
+    orderTotal: isArabic ? "إجمالي الطلب" : "ORDER TOTAL",
+    close: isArabic ? "إغلاق" : "CLOSE",
     admin: isArabic ? "الإدارة" : "ADMIN",
+
+    cancelOrder: isArabic ? "إلغاء الطلب" : "CANCEL ORDER",
+    cancelling: isArabic ? "جاري الإلغاء..." : "CANCELLING...",
+    cancelConfirm: isArabic
+      ? "هل أنت متأكد أنك تريد إلغاء هذا الطلب؟"
+      : "Are you sure you want to cancel this order?",
+    cancelSuccess: isArabic
+      ? "تم إلغاء الطلب بنجاح."
+      : "Your order has been cancelled successfully.",
+    cancelError: isArabic
+      ? "تعذر إلغاء الطلب."
+      : "Unable to cancel this order.",
 
     heroSubtitle: isArabic
       ? "ملابس ستريت وير مميزة — منذ 2026"
@@ -103,7 +144,6 @@ function App() {
     completeOrder: isArabic ? "أكمل طلبك." : "COMPLETE YOUR ORDER.",
     fullName: isArabic ? "الاسم بالكامل" : "FULL NAME",
     phone: isArabic ? "رقم الهاتف" : "PHONE NUMBER",
-    email: isArabic ? "البريد الإلكتروني" : "EMAIL ADDRESS",
     country: isArabic ? "الدولة" : "COUNTRY",
     city: isArabic ? "المدينة / المحافظة" : "CITY / GOVERNORATE",
     address: isArabic ? "العنوان بالتفصيل" : "FULL ADDRESS",
@@ -139,7 +179,7 @@ function App() {
     payment: "Cash on Delivery",
   });
 
-  // تحميل المنتجات والعروض من Supabase
+  // تحميل المنتجات والعروض
   useEffect(() => {
     async function fetchStoreData() {
       try {
@@ -183,7 +223,6 @@ function App() {
         setProducts(formattedProducts);
       } catch (error) {
         console.error("Store loading error:", error);
-
         setProductsError(
           "Unable to load products. Please refresh the page."
         );
@@ -195,6 +234,248 @@ function App() {
     fetchStoreData();
   }, []);
 
+  // جلب طلبات العميل
+  async function fetchMyOrders(userId) {
+    if (!userId) {
+      setMyOrders([]);
+      return;
+    }
+
+    try {
+      setOrdersLoading(true);
+
+      const { data: orders, error } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+
+      const orderIds = (orders || []).map((order) => order.id);
+
+      let items = [];
+
+      if (orderIds.length > 0) {
+        const { data: orderItems, error: itemsError } = await supabase
+          .from("order_items")
+          .select("*")
+          .in("order_id", orderIds);
+
+        if (itemsError) throw itemsError;
+
+        items = orderItems || [];
+      }
+
+      const completeOrders = (orders || []).map((order) => ({
+        ...order,
+        items: items.filter((item) => item.order_id === order.id),
+      }));
+
+      setMyOrders(completeOrders);
+    } catch (error) {
+      console.error("Loading customer orders failed:", error);
+
+      setAuthMessage(
+        isArabic
+          ? "تعذر تحميل الطلبات."
+          : "Unable to load your orders."
+      );
+    } finally {
+      setOrdersLoading(false);
+    }
+  }
+
+  // إلغاء طلب العميل
+  async function cancelCustomerOrder(orderId) {
+    if (!user || cancellingOrderId) return;
+
+    const confirmed = window.confirm(t.cancelConfirm);
+
+    if (!confirmed) return;
+
+    try {
+      setCancellingOrderId(orderId);
+      setAuthMessage("");
+
+      const { data, error } = await supabase.rpc(
+        "cancel_customer_order",
+        {
+          p_order_id: orderId,
+        }
+      );
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data?.success) {
+        throw new Error(data?.message || t.cancelError);
+      }
+
+      await fetchMyOrders(user.id);
+
+      setAuthMessage(t.cancelSuccess);
+    } catch (error) {
+      console.error("Cancel order error:", error);
+
+      setAuthMessage(
+        error.message || t.cancelError
+      );
+    } finally {
+      setCancellingOrderId(null);
+    }
+  }
+
+  // التحقق من المستخدم وصلاحيات الأدمن
+  useEffect(() => {
+    let mounted = true;
+
+    async function checkUser(session) {
+      const currentUser = session?.user || null;
+
+      if (!mounted) return;
+
+      setUser(currentUser);
+
+      if (!currentUser) {
+        setIsAdmin(false);
+        setMyOrders([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("admins")
+        .select("user_id")
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+
+      if (!mounted) return;
+
+      setIsAdmin(!error && !!data);
+
+      fetchMyOrders(currentUser.id);
+    }
+
+    supabase.auth.getSession().then(({ data }) => {
+      checkUser(data.session);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      checkUser(session);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // تسجيل الدخول وإنشاء الحساب
+  async function handleAuth(e) {
+    e.preventDefault();
+
+    if (authLoading) return;
+
+    try {
+      setAuthLoading(true);
+      setAuthMessage("");
+
+      const email = authEmail.trim().toLowerCase();
+
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password: authPassword,
+        });
+
+        if (error) throw error;
+
+        if (data.session) {
+          setAuthMessage(
+            isArabic
+              ? "تم إنشاء الحساب بنجاح."
+              : "Your account has been created successfully."
+          );
+        } else {
+          setAuthMessage(
+            isArabic
+              ? "تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيده ثم سجل الدخول."
+              : "Account created. Check your email to confirm it, then sign in."
+          );
+
+          setAuthMode("login");
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password: authPassword,
+        });
+
+        if (error) throw error;
+
+        setAuthMessage(
+          isArabic
+            ? "تم تسجيل الدخول بنجاح."
+            : "Signed in successfully."
+        );
+      }
+    } catch (error) {
+      console.error("Authentication error:", error);
+
+      setAuthMessage(
+        error.message ||
+          (isArabic ? "حدث خطأ." : "Something went wrong.")
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  // تسجيل الخروج
+  async function handleLogout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setMyOrders([]);
+    setAuthMessage("");
+    setAccountOpen(false);
+    setAuthPassword("");
+  }
+
+  // فتح نافذة الحساب
+  async function openAccount() {
+    setAccountOpen(true);
+    setAuthMessage("");
+
+    const { data } = await supabase.auth.getSession();
+
+    if (data.session?.user) {
+      fetchMyOrders(data.session.user.id);
+    }
+  }
+
+  // إغلاق نافذة الحساب بزر Escape
+  useEffect(() => {
+    function handleEscape(e) {
+      if (e.key === "Escape") {
+        setAccountOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleEscape);
+
+    return () => {
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
+
   const filteredProducts =
     selectedCategory === "ALL"
       ? products
@@ -202,18 +483,15 @@ function App() {
           (product) => product.category === selectedCategory
         );
 
-  // ترتيب العروض من الأقل إلى الأعلى
   const displayOffers = [...bundleOffers].sort(
     (a, b) => Number(a.min_items) - Number(b.min_items)
   );
 
-  // حساب عدد القطع في السلة
   const itemCount = cart.reduce(
     (sum, item) => sum + Number(item.quantity || 1),
     0
   );
 
-  // إجمالي الأسعار قبل الخصم
   const subtotal = Number(
     cart
       .reduce(
@@ -224,7 +502,6 @@ function App() {
       .toFixed(2)
   );
 
-  // اختيار أعلى عرض مستحق
   const applicableOffer = bundleOffers.find(
     (offer) => itemCount >= Number(offer.min_items)
   );
@@ -233,17 +510,14 @@ function App() {
     ? Number(applicableOffer.discount_percent)
     : 0;
 
-  // حساب قيمة الخصم
   const discountAmount = Number(
     ((subtotal * discountPercent) / 100).toFixed(2)
   );
 
-  // الإجمالي بعد الخصم
   const total = Number(
     (subtotal - discountAmount).toFixed(2)
   );
 
-  // إضافة منتج للسلة
   function addToCart(product) {
     const options = selectedOptions[product.id] || {};
 
@@ -274,14 +548,12 @@ function App() {
     );
   }
 
-  // حذف منتج من السلة
   function removeFromCart(cartId) {
     setCart((current) =>
       current.filter((item) => item.cartId !== cartId)
     );
   }
 
-  // تحديث بيانات العميل
   function updateCustomer(e) {
     const { name, value } = e.target;
 
@@ -291,13 +563,12 @@ function App() {
     }));
   }
 
-  // إعادة تشغيل اختبار الحماية
   function resetTurnstile() {
     setTurnstileToken("");
     setTurnstileKey((current) => current + 1);
   }
 
-  // إرسال الطلب إلى Supabase
+  // إرسال الطلب
   async function submitOrder(e) {
     e.preventDefault();
 
@@ -342,15 +613,15 @@ function App() {
           body: {
             customer: {
               name: customer.name.trim(),
-              phone: customer.phone.trim(),
-              email: customer.email.trim(),
+              phone: String(customer.phone || "").trim(),
+              email: customer.email.trim() || user?.email || "",
               country: customer.country,
               city: customer.city.trim(),
               address: customer.address.trim(),
               payment: customer.payment,
             },
             items: orderItems,
-            turnstileToken: turnstileToken,
+            turnstileToken,
           },
         }
       );
@@ -362,7 +633,6 @@ function App() {
 
         if (error.context instanceof Response) {
           const responseBody = await error.context.clone().text();
-
           details += ` | HTTP ${error.context.status}: ${responseBody}`;
         }
 
@@ -379,14 +649,29 @@ function App() {
       setOrderSubmitted(true);
       setCart([]);
       setCheckoutOpen(false);
+
+      if (user) {
+        fetchMyOrders(user.id);
+      }
     } catch (error) {
       console.error("Checkout error:", error);
-
       alert(error.message || "Something went wrong.");
     } finally {
       setIsSubmitting(false);
       resetTurnstile();
     }
+  }
+
+  function statusLabel(status) {
+    const labels = {
+      pending: isArabic ? "قيد المراجعة" : "Pending",
+      processing: isArabic ? "جاري التجهيز" : "Processing",
+      shipped: isArabic ? "تم الشحن" : "Shipped",
+      delivered: isArabic ? "تم التسليم" : "Delivered",
+      cancelled: isArabic ? "ملغي" : "Cancelled",
+    };
+
+    return labels[status] || status;
   }
 
   return (
@@ -416,11 +701,339 @@ function App() {
             {t.cart} ({itemCount})
           </a>
 
-          <a href="#admin" className="cart">
-            {t.admin}
-          </a>
+          <button
+            className="account-nav-button"
+            onClick={openAccount}
+          >
+            <span>♙</span>
+            {t.account}
+          </button>
+
+          {isAdmin && (
+            <a href="#admin" className="cart">
+              {t.admin}
+            </a>
+          )}
         </div>
       </header>
+
+      {/* PREMIUM ACCOUNT MODAL */}
+      {accountOpen && (
+        <div
+          className="account-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setAccountOpen(false);
+            }
+          }}
+        >
+          <section
+            className="account-modal"
+            dir={isArabic ? "rtl" : "ltr"}
+          >
+            <button
+              className="account-close"
+              onClick={() => setAccountOpen(false)}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+
+            <div className="account-brand">
+              <span>ALTMAX CLUB</span>
+              <small>WEAR THE DIFFERENCE.</small>
+            </div>
+
+            {!user ? (
+              <div className="account-auth">
+
+                <div className="account-heading">
+                  <p>YOUR ALTMAX EXPERIENCE</p>
+
+                  <h2>
+                    {authMode === "login"
+                      ? (isArabic ? "أهلاً بعودتك." : "WELCOME BACK.")
+                      : (isArabic ? "انضم إلينا." : "JOIN THE CLUB.")}
+                  </h2>
+
+                  <span>
+                    {authMode === "login"
+                      ? (isArabic
+                          ? "سجل الدخول لمتابعة طلباتك."
+                          : "Sign in to manage and track your orders.")
+                      : (isArabic
+                          ? "أنشئ حسابك وابدأ تجربتك."
+                          : "Create your account and enjoy the experience.")}
+                  </span>
+                </div>
+
+                <div className="account-tabs">
+                  <button
+                    className={authMode === "login" ? "active" : ""}
+                    onClick={() => {
+                      setAuthMode("login");
+                      setAuthMessage("");
+                    }}
+                  >
+                    {t.login}
+                  </button>
+
+                  <button
+                    className={authMode === "signup" ? "active" : ""}
+                    onClick={() => {
+                      setAuthMode("signup");
+                      setAuthMessage("");
+                    }}
+                  >
+                    {t.signup}
+                  </button>
+                </div>
+
+                <form className="account-form" onSubmit={handleAuth}>
+                  <label>
+                    {t.email}
+
+                    <input
+                      type="email"
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      required
+                      autoComplete="email"
+                    />
+                  </label>
+
+                  <label>
+                    {t.password}
+
+                    <div className="password-field">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        placeholder="••••••••"
+                        required
+                        minLength={6}
+                        autoComplete={
+                          authMode === "login"
+                            ? "current-password"
+                            : "new-password"
+                        }
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                      >
+                        {showPassword
+                          ? (isArabic ? "إخفاء" : "HIDE")
+                          : (isArabic ? "إظهار" : "SHOW")}
+                      </button>
+                    </div>
+                  </label>
+
+                  <button
+                    type="submit"
+                    className="account-submit"
+                    disabled={authLoading}
+                  >
+                    {authLoading
+                      ? (isArabic ? "جاري التحميل..." : "PLEASE WAIT...")
+                      : authMode === "login"
+                        ? t.login
+                        : t.signup}
+                  </button>
+                </form>
+
+                {authMessage && (
+                  <div className="account-message">
+                    {authMessage}
+                  </div>
+                )}
+
+                <p className="account-footer-text">
+                  ALTMAX CLUB — NOT MADE TO BLEND IN.
+                </p>
+              </div>
+            ) : (
+              <div className="account-dashboard">
+
+                <div className="account-welcome">
+                  <p>YOUR ACCOUNT</p>
+
+                  <h2>
+                    {isArabic ? "مرحباً بك." : "WELCOME."}
+                  </h2>
+
+                  <span>{user.email}</span>
+                </div>
+
+                {isAdmin && (
+                  <div className="admin-account-badge">
+                    ✓{" "}
+                    {isArabic
+                      ? "تم تسجيل الدخول بحساب الإدارة"
+                      : "ADMINISTRATOR ACCOUNT"}
+                  </div>
+                )}
+
+                <div className="orders-heading">
+                  <h3>{t.myOrders}</h3>
+
+                  <button
+                    onClick={() => fetchMyOrders(user.id)}
+                    disabled={ordersLoading}
+                  >
+                    ↻ {isArabic ? "تحديث" : "REFRESH"}
+                  </button>
+                </div>
+
+                {authMessage && (
+                  <div className="account-message">
+                    {authMessage}
+                  </div>
+                )}
+
+                {ordersLoading ? (
+                  <div className="account-empty">
+                    {isArabic
+                      ? "جاري تحميل الطلبات..."
+                      : "LOADING ORDERS..."}
+                  </div>
+                ) : myOrders.length === 0 ? (
+                  <div className="account-empty">
+                    <span>◇</span>
+                    <h4>{t.noOrders}</h4>
+                    <p>
+                      {isArabic
+                        ? "عندما تقوم بطلب منتجاتك ستظهر هنا."
+                        : "Your orders will appear here when you shop."}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="account-orders">
+                    {myOrders.map((order) => (
+                      <div
+                        className="account-order-card"
+                        key={order.id}
+                      >
+                        <div className="account-order-top">
+                          <span>
+                            ORDER #
+                            {String(order.id)
+                              .slice(0, 8)
+                              .toUpperCase()}
+                          </span>
+
+                          <span
+                            className={`order-status status-${order.status}`}
+                          >
+                            {statusLabel(order.status)}
+                          </span>
+                        </div>
+
+                        <div className="account-order-details">
+                          <div>
+                            <small>{t.orderDate}</small>
+
+                            <strong>
+                              {new Date(
+                                order.created_at
+                              ).toLocaleDateString(
+                                isArabic ? "ar-EG" : "en-GB"
+                              )}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <small>{t.orderTotal}</small>
+
+                            <strong>
+                              EGP{" "}
+                              {Number(order.total).toLocaleString("en-EG")}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <small>{t.paymentStatus}</small>
+
+                            <strong>
+                              {order.payment_status}
+                            </strong>
+                          </div>
+                        </div>
+
+                        {Number(order.discount_amount) > 0 && (
+                          <div className="account-order-discount">
+                            {t.bundleDiscount}: - EGP{" "}
+                            {Number(
+                              order.discount_amount
+                            ).toLocaleString("en-EG")}
+                          </div>
+                        )}
+
+                        {order.items?.length > 0 && (
+                          <div className="account-order-items">
+                            {order.items.map((item) => (
+                              <p key={item.id}>
+                                {item.product_name} — {item.size} —{" "}
+                                {item.color} × {item.quantity}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* زر إلغاء الطلب يظهر للطلبات المعلقة فقط */}
+                        {order.status === "pending" && (
+                          <button
+                            type="button"
+                            className="customer-cancel-order"
+                            onClick={() => cancelCustomerOrder(order.id)}
+                            disabled={cancellingOrderId === order.id}
+                          >
+                            {cancellingOrderId === order.id
+                              ? t.cancelling
+                              : t.cancelOrder}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {isAdmin && (
+                  <button
+                    className="account-admin-button"
+                    onClick={() => {
+                      setAccountOpen(false);
+
+                      setTimeout(() => {
+                        document
+                          .getElementById("admin")
+                          ?.scrollIntoView({
+                            behavior: "smooth",
+                          });
+                      }, 100);
+                    }}
+                  >
+                    {isArabic
+                      ? "فتح لوحة التحكم"
+                      : "OPEN DASHBOARD"}{" "}
+                    →
+                  </button>
+                )}
+
+                <button
+                  className="account-logout"
+                  onClick={handleLogout}
+                >
+                  {t.logout}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       <main>
 
@@ -450,7 +1063,7 @@ function App() {
           </div>
         </section>
 
-        {/* HOMEPAGE OFFERS - يظهر مرة واحدة فقط */}
+        {/* HOMEPAGE OFFERS */}
         {displayOffers.length > 0 && (
           <section className="offers-banner" id="offers">
             <div className="section-heading">
@@ -519,43 +1132,29 @@ function App() {
           </div>
 
           {loading && (
-            <p className="empty-cart">
-              {t.loading}
-            </p>
+            <p className="empty-cart">{t.loading}</p>
           )}
 
           {productsError && (
-            <p className="empty-cart">
-              {productsError}
-            </p>
+            <p className="empty-cart">{productsError}</p>
           )}
 
           {!loading &&
             !productsError &&
             products.length === 0 && (
-              <p className="empty-cart">
-                {t.noProducts}
-              </p>
+              <p className="empty-cart">{t.noProducts}</p>
             )}
 
           <div className="products-grid">
             {filteredProducts.map((product) => (
               <div className="product-card" key={product.id}>
-
                 <div className="product-image">
-                  <img
-                    src={product.image}
-                    alt={product.name}
-                  />
-
-                  <span className="product-label">
-                    ALTMAX CLUB
-                  </span>
+                  <img src={product.image} alt={product.name} />
+                  <span className="product-label">ALTMAX CLUB</span>
                 </div>
 
                 <div className="product-info">
                   <p>{product.category}</p>
-
                   <h3>{product.name}</h3>
 
                   <div className="product-price">
@@ -564,9 +1163,7 @@ function App() {
 
                   <div className="product-options">
                     <select
-                      value={
-                        selectedOptions[product.id]?.size || ""
-                      }
+                      value={selectedOptions[product.id]?.size || ""}
                       onChange={(e) =>
                         setSelectedOptions((current) => ({
                           ...current,
@@ -587,9 +1184,7 @@ function App() {
                     </select>
 
                     <select
-                      value={
-                        selectedOptions[product.id]?.color || ""
-                      }
+                      value={selectedOptions[product.id]?.color || ""}
                       onChange={(e) =>
                         setSelectedOptions((current) => ({
                           ...current,
@@ -630,9 +1225,7 @@ function App() {
           </div>
 
           {cart.length === 0 ? (
-            <p className="empty-cart">
-              {t.emptyCart}
-            </p>
+            <p className="empty-cart">{t.emptyCart}</p>
           ) : (
             <>
               {cart.map((item) => (
@@ -645,9 +1238,7 @@ function App() {
                       {item.selectedColor}
                     </p>
 
-                    <strong>
-                      EGP {item.price}
-                    </strong>
+                    <strong>EGP {item.price}</strong>
                   </div>
 
                   <button
@@ -714,17 +1305,12 @@ function App() {
         {/* CHECKOUT */}
         {checkoutOpen && (
           <section className="checkout-section" id="checkout">
-
             <div className="section-heading">
               <p>{t.almostThere}</p>
               <h2>{t.completeOrder}</h2>
             </div>
 
-            <form
-              onSubmit={submitOrder}
-              className="checkout-form"
-            >
-
+            <form onSubmit={submitOrder} className="checkout-form">
               <label>
                 {t.fullName}
 
@@ -818,33 +1404,15 @@ function App() {
                   onChange={updateCustomer}
                   required
                 >
-                  <option value="Cash on Delivery">
-                    Cash on Delivery
-                  </option>
-
-                  <option value="Vodafone Cash">
-                    Vodafone Cash
-                  </option>
-
-                  <option value="Orange Cash">
-                    Orange Cash
-                  </option>
-
-                  <option value="Etisalat Cash">
-                    Etisalat Cash
-                  </option>
-
-                  <option value="WE Pay">
-                    WE Pay
-                  </option>
-
-                  <option value="Bank Transfer">
-                    Bank Transfer
-                  </option>
+                  <option value="Cash on Delivery">Cash on Delivery</option>
+                  <option value="Vodafone Cash">Vodafone Cash</option>
+                  <option value="Orange Cash">Orange Cash</option>
+                  <option value="Etisalat Cash">Etisalat Cash</option>
+                  <option value="WE Pay">WE Pay</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
                 </select>
               </label>
 
-              {/* CLOUDFLARE TURNSTILE */}
               <div className="turnstile-container">
                 <p>{t.security}</p>
 
@@ -852,27 +1420,17 @@ function App() {
                   <Turnstile
                     key={turnstileKey}
                     siteKey={turnstileSiteKey}
-                    onSuccess={(token) => {
-                      setTurnstileToken(token);
-                    }}
-                    onExpire={() => {
-                      setTurnstileToken("");
-                    }}
-                    onError={() => {
-                      setTurnstileToken("");
-                    }}
+                    onSuccess={(token) => setTurnstileToken(token)}
+                    onExpire={() => setTurnstileToken("")}
+                    onError={() => setTurnstileToken("")}
                   />
                 ) : (
-                  <p>
-                    Security verification is not configured.
-                  </p>
+                  <p>Security verification is not configured.</p>
                 )}
               </div>
 
-              {/* ORDER SUMMARY */}
               <div className="checkout-summary">
                 <h3>{t.summary}</h3>
-
                 <p>{t.products}: {itemCount}</p>
 
                 <p>
@@ -900,9 +1458,7 @@ function App() {
                   !turnstileSiteKey
                 }
               >
-                {isSubmitting
-                  ? t.processing
-                  : t.placeOrder}
+                {isSubmitting ? t.processing : t.placeOrder}
               </button>
 
               <button
@@ -916,7 +1472,6 @@ function App() {
               >
                 {t.backCart}
               </button>
-
             </form>
           </section>
         )}
@@ -925,12 +1480,16 @@ function App() {
         {orderSubmitted && (
           <section className="order-success">
             <h2>{t.thankYou}</h2>
-
             <p>{t.received}</p>
+            <p>ORDER ID: {orderId}</p>
 
-            <p>
-              ORDER ID: {orderId}
-            </p>
+            {user && (
+              <p>
+                {isArabic
+                  ? "يمكنك متابعة طلبك من حسابك."
+                  : "You can track your order from your account."}
+              </p>
+            )}
 
             <button
               className="shop-button"
@@ -951,10 +1510,11 @@ function App() {
         </section>
 
         {/* ADMIN DASHBOARD */}
-        <section id="admin">
-          <Admin />
-        </section>
-
+        {isAdmin && (
+          <section id="admin">
+            <Admin />
+          </section>
+        )}
       </main>
 
       {/* FOOTER */}
@@ -965,7 +1525,6 @@ function App() {
           © 2026 ALTMAX CLUB. ALL RIGHTS RESERVED.
         </p>
       </footer>
-
     </div>
   );
 }
