@@ -18,6 +18,17 @@ function Admin() {
   const [orderItems, setOrderItems] = useState([]);
   const [products, setProducts] = useState([]);
 
+  const [bundleOffers, setBundleOffers] = useState([]);
+  const [offersLoading, setOffersLoading] = useState(false);
+  const [offersSaving, setOffersSaving] = useState(false);
+  const [editingOffer, setEditingOffer] = useState(null);
+
+  const [offerForm, setOfferForm] = useState({
+    min_items: 2,
+    discount_percent: 10,
+    is_active: true,
+  });
+
   const [section, setSection] = useState("orders");
   const [editingProduct, setEditingProduct] = useState(null);
   const [search, setSearch] = useState("");
@@ -140,6 +151,7 @@ function Admin() {
         loadOrders(),
         loadProducts(),
         loadOrderItems(),
+        loadBundleOffers(),
       ]);
     }
 
@@ -174,6 +186,7 @@ function Admin() {
     setOrders([]);
     setProducts([]);
     setOrderItems([]);
+    setBundleOffers([]);
     setNotifications([]);
   }
 
@@ -219,6 +232,170 @@ function Admin() {
     setProducts(data || []);
   }
 
+  // BUNDLE OFFERS
+
+  async function loadBundleOffers() {
+    setOffersLoading(true);
+
+    const { data, error } = await supabase
+      .from("bundle_offers")
+      .select("*")
+      .order("min_items", { ascending: true });
+
+    if (error) {
+      console.error("Bundle offers loading error:", error);
+      alert("Unable to load bundle offers: " + error.message);
+      setOffersLoading(false);
+      return;
+    }
+
+    setBundleOffers(data || []);
+    setOffersLoading(false);
+  }
+
+  function startNewOffer() {
+    setEditingOffer(null);
+
+    setOfferForm({
+      min_items: 2,
+      discount_percent: 10,
+      is_active: true,
+    });
+  }
+
+  function editOffer(offer) {
+    setEditingOffer(offer.id);
+
+    setOfferForm({
+      min_items: offer.min_items,
+      discount_percent: offer.discount_percent,
+      is_active: offer.is_active,
+    });
+
+    document.getElementById("bundle-offer-form")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
+  function updateOfferForm(e) {
+    const { name, value, type, checked } = e.target;
+
+    setOfferForm((current) => ({
+      ...current,
+      [name]: type === "checkbox" ? checked : value,
+    }));
+  }
+
+  async function saveBundleOffer(e) {
+    e.preventDefault();
+
+    if (offersSaving) return;
+
+    const minItems = Number(offerForm.min_items);
+    const discountPercent = Number(offerForm.discount_percent);
+
+    if (!Number.isInteger(minItems) || minItems < 2) {
+      alert("Minimum items must be a whole number of at least 2.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(discountPercent) ||
+      discountPercent <= 0 ||
+      discountPercent > 100
+    ) {
+      alert("Discount must be greater than 0 and no more than 100.");
+      return;
+    }
+
+    setOffersSaving(true);
+
+    const offerData = {
+      min_items: minItems,
+      discount_percent: discountPercent,
+      is_active: offerForm.is_active,
+    };
+
+    let result;
+
+    if (editingOffer) {
+      result = await supabase
+        .from("bundle_offers")
+        .update(offerData)
+        .eq("id", editingOffer);
+    } else {
+      result = await supabase
+        .from("bundle_offers")
+        .insert([offerData]);
+    }
+
+    if (result.error) {
+      console.error("Bundle offer save error:", result.error);
+
+      if (result.error.code === "23505") {
+        alert(
+          "An offer with this minimum number of items already exists. Edit that offer instead."
+        );
+      } else {
+        alert("Unable to save offer: " + result.error.message);
+      }
+
+      setOffersSaving(false);
+      return;
+    }
+
+    startNewOffer();
+    await loadBundleOffers();
+
+    setOffersSaving(false);
+    alert("Bundle offer saved successfully.");
+  }
+
+  async function toggleBundleOffer(offer) {
+    const { error } = await supabase
+      .from("bundle_offers")
+      .update({
+        is_active: !offer.is_active,
+      })
+      .eq("id", offer.id);
+
+    if (error) {
+      console.error("Bundle offer update error:", error);
+      alert("Unable to update offer: " + error.message);
+      return;
+    }
+
+    await loadBundleOffers();
+  }
+
+  async function deleteBundleOffer(offer) {
+    if (
+      !window.confirm(
+        `Are you sure you want to delete the ${offer.min_items}-item offer?`
+      )
+    ) {
+      return;
+    }
+
+    const { error } = await supabase
+      .from("bundle_offers")
+      .delete()
+      .eq("id", offer.id);
+
+    if (error) {
+      console.error("Bundle offer delete error:", error);
+      alert("Unable to delete offer: " + error.message);
+      return;
+    }
+
+    if (editingOffer === offer.id) {
+      startNewOffer();
+    }
+
+    await loadBundleOffers();
+  }
+
   function getOrderItemImage(item) {
     const product = products.find(
       (p) =>
@@ -238,6 +415,44 @@ function Admin() {
       minute: "2-digit",
     });
 
+  // ORDER PRICING DETAILS
+  function getOrderPricing(order, items) {
+    const calculatedSubtotal = items.reduce(
+      (sum, item) =>
+        sum + Number(item.price) * Number(item.quantity),
+      0
+    );
+
+    const subtotal =
+      order.subtotal !== null &&
+      order.subtotal !== undefined
+        ? Number(order.subtotal)
+        : calculatedSubtotal;
+
+    const total = Number(order.total) || 0;
+
+    const discountAmount =
+      order.discount_amount !== null &&
+      order.discount_amount !== undefined
+        ? Number(order.discount_amount)
+        : Math.max(0, subtotal - total);
+
+    const discountPercent =
+      order.discount_percent !== null &&
+      order.discount_percent !== undefined
+        ? Number(order.discount_percent)
+        : subtotal > 0
+        ? (discountAmount / subtotal) * 100
+        : 0;
+
+    return {
+      subtotal,
+      discountPercent,
+      discountAmount,
+      total,
+    };
+  }
+
   // PRINT INVOICE
   function printInvoice(order, items) {
     const printWindow = window.open(
@@ -250,6 +465,8 @@ function Admin() {
       alert("Please allow pop-ups to print the invoice.");
       return;
     }
+
+    const pricing = getOrderPricing(order, items);
 
     const escapeHTML = (value) =>
       String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -374,10 +591,30 @@ function Admin() {
             border-bottom: 1px solid #ddd;
           }
 
-          .total {
-            text-align: right;
+          .price-summary {
             margin-top: 25px;
-            font-size: 22px;
+            margin-left: auto;
+            width: 320px;
+            font-size: 14px;
+          }
+
+          .price-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 15px;
+            margin-bottom: 12px;
+          }
+
+          .discount-row {
+            color: #16803c;
+          }
+
+          .final-total {
+            display: flex;
+            justify-content: space-between;
+            border-top: 2px solid #111;
+            padding-top: 12px;
+            font-size: 21px;
             font-weight: bold;
           }
 
@@ -464,10 +701,29 @@ function Admin() {
             <p>Payment Status: ${escapeHTML(order.payment_status || "pending")}</p>
             <p>Order Status: ${escapeHTML(order.status || "pending")}</p>
           </div>
+        </div>
 
-          <div class="total">
-            TOTAL: EGP ${Number(order.total).toLocaleString("en-EG")}
+        <div class="price-summary">
+
+          <div class="price-row">
+            <span>Subtotal</span>
+            <strong>EGP ${pricing.subtotal.toFixed(2)}</strong>
           </div>
+
+          <div class="price-row discount-row">
+            <span>
+              Bundle Discount (${pricing.discountPercent.toFixed(2)}%)
+            </span>
+            <strong>
+              - EGP ${pricing.discountAmount.toFixed(2)}
+            </strong>
+          </div>
+
+          <div class="final-total">
+            <span>FINAL TOTAL</span>
+            <span>EGP ${pricing.total.toFixed(2)}</span>
+          </div>
+
         </div>
 
         <div class="footer">
@@ -495,7 +751,6 @@ function Admin() {
         format: "a4",
       });
 
-      // Load Arabic font
       const fontResponse = await fetch(
         "/fonts/NotoSansArabic-Regular.ttf"
       );
@@ -527,8 +782,8 @@ function Admin() {
 
       const pageWidth = doc.internal.pageSize.getWidth();
       const orderNumber = String(order.id).slice(0, 8).toUpperCase();
+      const pricing = getOrderPricing(order, items);
 
-      // Helper for Arabic text
       const arabicText = (value) => {
         const text = String(value ?? "—");
 
@@ -539,7 +794,6 @@ function Admin() {
         return text;
       };
 
-      // Header
       doc.setFont("helvetica", "bold");
       doc.setFontSize(25);
       doc.text("ALTMAX CLUB", 14, 22);
@@ -570,13 +824,11 @@ function Admin() {
       doc.setLineWidth(0.7);
       doc.line(14, 42, pageWidth - 14, 42);
 
-      // Customer and delivery headings
       doc.setFont("helvetica", "bold");
       doc.setFontSize(11);
       doc.text("CUSTOMER DETAILS", 14, 53);
       doc.text("DELIVERY DETAILS", 110, 53);
 
-      // Customer information
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
 
@@ -584,7 +836,6 @@ function Admin() {
       doc.text(`Phone: ${String(order.phone || "—")}`, 14, 75);
       doc.text(`Email: ${String(order.email || "—")}`, 14, 82);
 
-      // Arabic customer name
       doc.setFont("NotoSansArabic", "normal");
       doc.setFontSize(10);
       doc.text(
@@ -597,7 +848,6 @@ function Admin() {
         }
       );
 
-      // Delivery information
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
       doc.text("Address:", 110, 61);
@@ -637,7 +887,6 @@ function Admin() {
         }
       );
 
-      // Order items
       doc.setFont("helvetica", "bold");
       doc.setFontSize(11);
       doc.text("ORDER ITEMS", 14, 105);
@@ -694,12 +943,11 @@ function Admin() {
 
       let finalY = doc.lastAutoTable.finalY + 15;
 
-      if (finalY > 240) {
+      if (finalY > 235) {
         doc.addPage();
         finalY = 25;
       }
 
-      // Payment information
       doc.setFont("helvetica", "bold");
       doc.setFontSize(11);
       doc.text("PAYMENT INFORMATION", 14, finalY);
@@ -725,17 +973,39 @@ function Admin() {
         finalY + 22
       );
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(16);
+      // PRICE SUMMARY IN PDF
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.setTextColor(0, 0, 0);
 
       doc.text(
-        `TOTAL: EGP ${Number(order.total).toLocaleString("en-EG")}`,
+        `Subtotal: EGP ${pricing.subtotal.toFixed(2)}`,
         pageWidth - 14,
-        finalY + 12,
+        finalY + 8,
         { align: "right" }
       );
 
-      // Footer
+      doc.setTextColor(22, 128, 60);
+
+      doc.text(
+        `Bundle Discount (${pricing.discountPercent.toFixed(2)}%): - EGP ${pricing.discountAmount.toFixed(2)}`,
+        pageWidth - 14,
+        finalY + 16,
+        { align: "right" }
+      );
+
+      doc.setTextColor(0, 0, 0);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(15);
+
+      doc.text(
+        `FINAL TOTAL: EGP ${pricing.total.toFixed(2)}`,
+        pageWidth - 14,
+        finalY + 28,
+        { align: "right" }
+      );
+
       const pageCount = doc.internal.getNumberOfPages();
 
       for (let i = 1; i <= pageCount; i++) {
@@ -788,7 +1058,6 @@ function Admin() {
       return;
     }
 
-    // تحديث الطلبات والمخزون بعد نجاح العملية
     await Promise.all([
       loadOrders(),
       loadProducts(),
@@ -997,6 +1266,15 @@ function Admin() {
     (product.name || "").toLowerCase().includes(search.toLowerCase())
   );
 
+  const filteredOffers = bundleOffers.filter((offer) => {
+    const term = search.toLowerCase().trim();
+
+    return (
+      String(offer.min_items).includes(term) ||
+      String(offer.discount_percent).includes(term)
+    );
+  });
+
   if (loading) {
     return (
       <div className="admin-loading">
@@ -1099,6 +1377,19 @@ function Admin() {
           <b>{products.length}</b>
         </button>
 
+        <button
+          className={`admin-side-link ${
+            section === "offers" ? "selected" : ""
+          }`}
+          onClick={() => {
+            setSection("offers");
+            setSearch("");
+          }}
+        >
+          <span>％</span> Bundle Offers
+          <b>{bundleOffers.length}</b>
+        </button>
+
         <div className="admin-sidebar-bottom">
           <div className="admin-profile">
             <div className="admin-avatar">A</div>
@@ -1118,7 +1409,13 @@ function Admin() {
         <header className="admin-topbar">
           <div>
             <span className="admin-breadcrumb">ALTMAX CLUB / ADMIN</span>
-            <h1>{section === "orders" ? "Orders" : "Products"}</h1>
+            <h1>
+              {section === "orders"
+                ? "Orders"
+                : section === "products"
+                ? "Products"
+                : "Bundle Offers"}
+            </h1>
           </div>
 
           <div className="admin-topbar-right">
@@ -1242,13 +1539,13 @@ function Admin() {
 
             <div className="admin-stat-box">
               <div className="admin-stat-top">
-                <span>PENDING ORDERS</span>
-                <span className="admin-stat-icon">◷</span>
+                <span>ACTIVE OFFERS</span>
+                <span className="admin-stat-icon">％</span>
               </div>
               <h2>
-                {orders.filter((o) => o.status === "pending").length}
+                {bundleOffers.filter((offer) => offer.is_active).length}
               </h2>
-              <small>Awaiting processing</small>
+              <small>Available bundle offers</small>
             </div>
           </div>
 
@@ -1272,6 +1569,16 @@ function Admin() {
                 }}
               >
                 PRODUCTS
+              </button>
+
+              <button
+                className={section === "offers" ? "active" : ""}
+                onClick={() => {
+                  setSection("offers");
+                  setSearch("");
+                }}
+              >
+                OFFERS
               </button>
             </div>
 
@@ -1305,18 +1612,31 @@ function Admin() {
                 </select>
               )}
 
-              <div className="admin-search">
-                <span>⌕</span>
-                <input
-                  placeholder={
-                    section === "orders"
-                      ? "Search by order ID, name or phone..."
-                      : "Search products..."
-                  }
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
+              {section !== "offers" && (
+                <div className="admin-search">
+                  <span>⌕</span>
+                  <input
+                    placeholder={
+                      section === "orders"
+                        ? "Search by order ID, name or phone..."
+                        : "Search products..."
+                    }
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {section === "offers" && (
+                <div className="admin-search">
+                  <span>⌕</span>
+                  <input
+                    placeholder="Search offers..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
+              )}
 
               <button
                 className="admin-refresh-btn"
@@ -1324,6 +1644,7 @@ function Admin() {
                   loadOrders();
                   loadOrderItems();
                   loadProducts();
+                  loadBundleOffers();
                 }}
               >
                 ↻ REFRESH
@@ -1367,6 +1688,8 @@ function Admin() {
                       (item) => item.order_id === order.id
                     );
 
+                    const pricing = getOrderPricing(order, items);
+
                     return (
                       <article
                         className="admin-order-card"
@@ -1382,7 +1705,7 @@ function Admin() {
                           </div>
 
                           <strong className="admin-order-total">
-                            EGP {Number(order.total).toLocaleString()}
+                            EGP {pricing.total.toLocaleString()}
                           </strong>
                         </div>
 
@@ -1463,6 +1786,65 @@ function Admin() {
                               );
                             })
                           )}
+                        </div>
+
+                        {/* ORDER DISCOUNT SUMMARY */}
+                        <div
+                          style={{
+                            marginTop: "20px",
+                            padding: "18px",
+                            background: "#f5f5f5",
+                            borderRadius: "8px",
+                            color: "#111",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: "12px",
+                              marginBottom: "10px",
+                            }}
+                          >
+                            <span>Subtotal</span>
+                            <strong>
+                              EGP {pricing.subtotal.toFixed(2)}
+                            </strong>
+                          </div>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: "12px",
+                              marginBottom: "10px",
+                              color: "#16803c",
+                            }}
+                          >
+                            <span>
+                              Bundle Discount (
+                              {pricing.discountPercent.toFixed(2)}%)
+                            </span>
+                            <strong>
+                              - EGP {pricing.discountAmount.toFixed(2)}
+                            </strong>
+                          </div>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: "12px",
+                              borderTop: "1px solid #ddd",
+                              paddingTop: "12px",
+                              fontSize: "18px",
+                            }}
+                          >
+                            <strong>Final Total</strong>
+                            <strong>
+                              EGP {pricing.total.toFixed(2)}
+                            </strong>
+                          </div>
                         </div>
 
                         <div className="admin-invoice-action">
@@ -1793,6 +2175,228 @@ function Admin() {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {section === "offers" && (
+            <div className="admin-section">
+              <div className="admin-section-heading">
+                <div>
+                  <h2>Bundle Offers</h2>
+                  <p>
+                    Create and manage automatic discounts for multiple items.
+                  </p>
+                </div>
+
+                <button
+                  className="admin-add-btn"
+                  onClick={startNewOffer}
+                >
+                  + NEW OFFER
+                </button>
+              </div>
+
+              <form
+                id="bundle-offer-form"
+                className="admin-product-form"
+                onSubmit={saveBundleOffer}
+              >
+                <div className="admin-form-heading">
+                  <div>
+                    <span>OFFER EDITOR</span>
+                    <h3>
+                      {editingOffer
+                        ? "Edit Bundle Offer"
+                        : "Create Bundle Offer"}
+                    </h3>
+                  </div>
+
+                  {editingOffer && (
+                    <button
+                      type="button"
+                      onClick={startNewOffer}
+                    >
+                      CANCEL
+                    </button>
+                  )}
+                </div>
+
+                <div className="admin-form-grid">
+                  <label>
+                    MINIMUM NUMBER OF ITEMS
+                    <input
+                      type="number"
+                      name="min_items"
+                      min="2"
+                      step="1"
+                      value={offerForm.min_items}
+                      onChange={updateOfferForm}
+                      required
+                    />
+                    <small>
+                      The offer applies when the cart reaches this quantity.
+                    </small>
+                  </label>
+
+                  <label>
+                    DISCOUNT PERCENTAGE (%)
+                    <input
+                      type="number"
+                      name="discount_percent"
+                      min="0.01"
+                      max="100"
+                      step="0.01"
+                      value={offerForm.discount_percent}
+                      onChange={updateOfferForm}
+                      required
+                    />
+                    <small>
+                      Enter a discount greater than 0 and up to 100.
+                    </small>
+                  </label>
+                </div>
+
+                <div className="admin-form-bottom">
+                  <label className="admin-active-toggle">
+                    <input
+                      type="checkbox"
+                      name="is_active"
+                      checked={offerForm.is_active}
+                      onChange={updateOfferForm}
+                    />
+                    <span></span>
+                    <div>
+                      <strong>Offer is active</strong>
+                      <small>
+                        Active offers can be applied in the store.
+                      </small>
+                    </div>
+                  </label>
+
+                  <button
+                    className="admin-primary-btn admin-save-btn"
+                    type="submit"
+                    disabled={offersSaving}
+                  >
+                    {offersSaving
+                      ? "SAVING..."
+                      : editingOffer
+                      ? "SAVE CHANGES →"
+                      : "CREATE OFFER →"}
+                  </button>
+                </div>
+              </form>
+
+              <div className="admin-products-heading">
+                <h3>All Bundle Offers</h3>
+                <span>{filteredOffers.length} OFFERS</span>
+              </div>
+
+              {offersLoading ? (
+                <div className="admin-empty">
+                  <h3>Loading offers...</h3>
+                </div>
+              ) : filteredOffers.length === 0 ? (
+                <div className="admin-empty">
+                  <h3>No offers found</h3>
+                  <p>Create a new bundle offer to get started.</p>
+                </div>
+              ) : (
+                <div className="admin-products-grid">
+                  {filteredOffers.map((offer) => (
+                    <article
+                      className="admin-product-card"
+                      key={offer.id}
+                    >
+                      <div
+                        className="admin-product-details"
+                        style={{ padding: "25px" }}
+                      >
+                        <span>BUNDLE OFFER</span>
+
+                        <h3
+                          style={{
+                            fontSize: "42px",
+                            margin: "12px 0",
+                          }}
+                        >
+                          {Number(offer.discount_percent)}% OFF
+                        </h3>
+
+                        <strong>
+                          Buy {offer.min_items} or more items
+                        </strong>
+
+                        <p style={{ marginTop: "12px" }}>
+                          Status:{" "}
+                          <strong
+                            style={{
+                              color: offer.is_active
+                                ? "#16803c"
+                                : "#b42318",
+                            }}
+                          >
+                            {offer.is_active ? "ACTIVE" : "INACTIVE"}
+                          </strong>
+                        </p>
+
+                        <div
+                          className="admin-product-actions"
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "8px",
+                            marginTop: "20px",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => editOffer(offer)}
+                          >
+                            EDIT
+                          </button>
+
+                          <button
+                            type="button"
+                            className={
+                              offer.is_active ? "danger" : "success"
+                            }
+                            onClick={() => toggleBundleOffer(offer)}
+                          >
+                            {offer.is_active ? "DISABLE" : "ACTIVATE"}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="danger"
+                            onClick={() => deleteBundleOffer(offer)}
+                          >
+                            DELETE
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              <div
+                style={{
+                  marginTop: "25px",
+                  padding: "20px",
+                  background: "#f4f4f4",
+                  borderRadius: "8px",
+                  color: "#333",
+                }}
+              >
+                <strong>How bundle offers work</strong>
+                <p style={{ marginTop: "8px", lineHeight: 1.7 }}>
+                  The store should apply the highest active offer whose
+                  minimum item quantity is reached. Item quantities are
+                  counted across the entire cart, including different
+                  products, sizes, colors, and categories.
+                </p>
+              </div>
             </div>
           )}
 
