@@ -18,18 +18,13 @@ function Admin() {
   const [orderItems, setOrderItems] = useState([]);
   const [products, setProducts] = useState([]);
 
+  const [deletingOrderId, setDeletingOrderId] = useState(null);
+
   const [bundleOffers, setBundleOffers] = useState([]);
   const [offersLoading, setOffersLoading] = useState(false);
   const [offersSaving, setOffersSaving] = useState(false);
   const [editingOffer, setEditingOffer] = useState(null);
 
-  const [offerForm, setOfferForm] = useState({
-    min_items: 2,
-    discount_percent: 10,
-    is_active: true,
-  });
-
-  // COUPONS
   const [coupons, setCoupons] = useState([]);
   const [couponsLoading, setCouponsLoading] = useState(false);
   const [couponsSaving, setCouponsSaving] = useState(false);
@@ -43,7 +38,13 @@ function Admin() {
     is_active: true,
   });
 
-  const [section, setSection] = useState("orders");
+  const [offerForm, setOfferForm] = useState({
+    min_items: 2,
+    discount_percent: 10,
+    is_active: true,
+  });
+
+  const [section, setSection] = useState("dashboard");
   const [editingProduct, setEditingProduct] = useState(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -126,9 +127,7 @@ function Admin() {
           loadOrderItems();
         }
       )
-      .subscribe((status) => {
-        console.log("Orders realtime status:", status);
-      });
+      .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
@@ -175,7 +174,6 @@ function Admin() {
 
   async function login(e) {
     e.preventDefault();
-
     setError("");
     setLoading(true);
 
@@ -259,7 +257,7 @@ function Admin() {
       .order("min_items", { ascending: true });
 
     if (error) {
-      console.error("Bundle offers loading error:", error);
+      console.error(error);
       alert("Unable to load bundle offers: " + error.message);
       setOffersLoading(false);
       return;
@@ -347,12 +345,10 @@ function Admin() {
     }
 
     if (result.error) {
-      console.error("Bundle offer save error:", result.error);
+      console.error(result.error);
 
       if (result.error.code === "23505") {
-        alert(
-          "An offer with this minimum number of items already exists. Edit that offer instead."
-        );
+        alert("An offer with this minimum number of items already exists.");
       } else {
         alert("Unable to save offer: " + result.error.message);
       }
@@ -371,13 +367,10 @@ function Admin() {
   async function toggleBundleOffer(offer) {
     const { error } = await supabase
       .from("bundle_offers")
-      .update({
-        is_active: !offer.is_active,
-      })
+      .update({ is_active: !offer.is_active })
       .eq("id", offer.id);
 
     if (error) {
-      console.error("Bundle offer update error:", error);
       alert("Unable to update offer: " + error.message);
       return;
     }
@@ -400,19 +393,16 @@ function Admin() {
       .eq("id", offer.id);
 
     if (error) {
-      console.error("Bundle offer delete error:", error);
       alert("Unable to delete offer: " + error.message);
       return;
     }
 
-    if (editingOffer === offer.id) {
-      startNewOffer();
-    }
+    if (editingOffer === offer.id) startNewOffer();
 
     await loadBundleOffers();
   }
 
-  // COUPON MANAGEMENT
+  // COUPONS
 
   async function loadCoupons() {
     setCouponsLoading(true);
@@ -423,7 +413,7 @@ function Admin() {
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.error("Coupons loading error:", error);
+      console.error(error);
       alert("Unable to load coupons: " + error.message);
       setCouponsLoading(false);
       return;
@@ -498,9 +488,7 @@ function Admin() {
       couponForm.max_uses === "" ? null : Number(couponForm.max_uses);
 
     if (!/^[A-Z0-9_-]{3,50}$/.test(code)) {
-      alert(
-        "Coupon code must be 3-50 characters and contain only English letters, numbers, hyphens or underscores."
-      );
+      alert("Coupon code must contain 3-50 English letters, numbers, - or _.");
       return;
     }
 
@@ -563,10 +551,8 @@ function Admin() {
     }
 
     if (result.error) {
-      console.error("Coupon save error:", result.error);
-
       if (result.error.code === "23505") {
-        alert("This coupon code already exists. Choose another code.");
+        alert("This coupon code already exists.");
       } else {
         alert("Unable to save coupon: " + result.error.message);
       }
@@ -585,13 +571,10 @@ function Admin() {
   async function toggleCoupon(coupon) {
     const { error } = await supabase
       .from("coupons")
-      .update({
-        is_active: !coupon.is_active,
-      })
+      .update({ is_active: !coupon.is_active })
       .eq("id", coupon.id);
 
     if (error) {
-      console.error("Coupon update error:", error);
       alert("Unable to update coupon: " + error.message);
       return;
     }
@@ -600,13 +583,7 @@ function Admin() {
   }
 
   async function deleteCoupon(coupon) {
-    if (
-      !window.confirm(
-        `Are you sure you want to delete coupon ${coupon.code}?`
-      )
-    ) {
-      return;
-    }
+    if (!window.confirm(`Delete coupon ${coupon.code}?`)) return;
 
     const { error } = await supabase
       .from("coupons")
@@ -614,14 +591,11 @@ function Admin() {
       .eq("id", coupon.id);
 
     if (error) {
-      console.error("Coupon delete error:", error);
       alert("Unable to delete coupon: " + error.message);
       return;
     }
 
-    if (editingCoupon === coupon.id) {
-      startNewCoupon();
-    }
+    if (editingCoupon === coupon.id) startNewCoupon();
 
     await loadCoupons();
   }
@@ -645,7 +619,13 @@ function Admin() {
       minute: "2-digit",
     });
 
-  // ORDER PRICING DETAILS
+  const formatMoney = (amount) =>
+    `EGP ${Number(amount || 0).toLocaleString("en-EG", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+  // ORDER PRICING
 
   function getOrderPricing(order, items) {
     const calculatedSubtotal = items.reduce(
@@ -655,8 +635,7 @@ function Admin() {
     );
 
     const subtotal =
-      order.subtotal !== null &&
-      order.subtotal !== undefined
+      order.subtotal !== null && order.subtotal !== undefined
         ? Number(order.subtotal)
         : calculatedSubtotal;
 
@@ -684,6 +663,92 @@ function Admin() {
     };
   }
 
+  // DASHBOARD ANALYTICS
+
+  const deliveredOrders = orders.filter(
+    (order) => order.status === "delivered"
+  );
+
+  const dashboardStats = {
+    totalOrders: orders.length,
+    pendingOrders: orders.filter(
+      (order) => order.status === "pending"
+    ).length,
+    processingOrders: orders.filter(
+      (order) => order.status === "processing"
+    ).length,
+    deliveredOrders: deliveredOrders.length,
+    cancelledOrders: orders.filter(
+      (order) => order.status === "cancelled"
+    ).length,
+    totalRevenue: deliveredOrders.reduce(
+      (sum, order) => sum + Number(order.total || 0),
+      0
+    ),
+    totalProducts: products.length,
+    activeProducts: products.filter(
+      (product) => product.is_active
+    ).length,
+    totalStock: products.reduce(
+      (sum, product) => sum + Number(product.stock || 0),
+      0
+    ),
+  };
+
+  const lastSevenDays = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - index));
+
+    const nextDate = new Date(date);
+    nextDate.setDate(nextDate.getDate() + 1);
+
+    const dayOrders = deliveredOrders.filter((order) => {
+      const orderDate = new Date(order.created_at);
+      return orderDate >= date && orderDate < nextDate;
+    });
+
+    return {
+      label: date.toLocaleDateString("en", { weekday: "short" }),
+      revenue: dayOrders.reduce(
+        (sum, order) => sum + Number(order.total || 0),
+        0
+      ),
+      orders: dayOrders.length,
+    };
+  });
+
+  const maxDailyRevenue = Math.max(
+    ...lastSevenDays.map((day) => day.revenue),
+    1
+  );
+
+  const bestSellingProducts = Object.values(
+    orderItems
+      .filter((item) =>
+        deliveredOrders.some((order) => order.id === item.order_id)
+      )
+      .reduce((result, item) => {
+        const name = item.product_name || "Unknown Product";
+
+        if (!result[name]) {
+          result[name] = {
+            name,
+            quantity: 0,
+            revenue: 0,
+          };
+        }
+
+        result[name].quantity += Number(item.quantity || 0);
+        result[name].revenue +=
+          Number(item.price || 0) * Number(item.quantity || 0);
+
+        return result;
+      }, {})
+  )
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, 5);
+
   // PRINT INVOICE
 
   function printInvoice(order, items) {
@@ -706,20 +771,16 @@ function Admin() {
       })[char]);
 
     const itemsHTML = items.length
-      ? items
-          .map(
-            (item) => `
-              <tr>
-                <td>${escapeHTML(item.product_name)}</td>
-                <td>${escapeHTML(item.size)}</td>
-                <td>${escapeHTML(item.color)}</td>
-                <td>${Number(item.quantity)}</td>
-                <td>EGP ${Number(item.price).toLocaleString("en-EG")}</td>
-                <td>EGP ${(Number(item.price) * Number(item.quantity)).toLocaleString("en-EG")}</td>
-              </tr>
-            `
-          )
-          .join("")
+      ? items.map((item) => `
+        <tr>
+          <td>${escapeHTML(item.product_name)}</td>
+          <td>${escapeHTML(item.size)}</td>
+          <td>${escapeHTML(item.color)}</td>
+          <td>${Number(item.quantity)}</td>
+          <td>EGP ${Number(item.price).toLocaleString("en-EG")}</td>
+          <td>EGP ${(Number(item.price) * Number(item.quantity)).toLocaleString("en-EG")}</td>
+        </tr>
+      `).join("")
       : `<tr><td colspan="6">No item details available.</td></tr>`;
 
     printWindow.document.write(`
@@ -740,7 +801,6 @@ function Admin() {
           .header {
             display: flex;
             justify-content: space-between;
-            align-items: flex-start;
             border-bottom: 3px solid #111;
             padding-bottom: 20px;
           }
@@ -766,14 +826,12 @@ function Admin() {
           }
           .details h3 {
             font-size: 12px;
-            letter-spacing: 1px;
             border-bottom: 1px solid #ddd;
             padding-bottom: 8px;
           }
           .details p {
             font-size: 13px;
             line-height: 1.7;
-            margin: 5px 0;
             overflow-wrap: anywhere;
           }
           table {
@@ -819,7 +877,6 @@ function Admin() {
             border-top: 1px solid #ddd;
             text-align: center;
             font-size: 11px;
-            letter-spacing: 1px;
           }
           @media print {
             body { padding: 10px; }
@@ -917,7 +974,7 @@ function Admin() {
     printWindow.document.close();
   }
 
-  // DOWNLOAD PDF INVOICE
+  // DOWNLOAD PDF
 
   async function downloadInvoice(order, items) {
     try {
@@ -1165,7 +1222,6 @@ function Admin() {
 
       for (let i = 1; i <= pageCount; i++) {
         doc.setPage(i);
-
         doc.setFont("helvetica", "normal");
         doc.setFontSize(8);
 
@@ -1183,12 +1239,12 @@ function Admin() {
 
       doc.save(`ALTMAX-INVOICE-${orderNumber}.pdf`);
     } catch (error) {
-      console.error("PDF invoice error:", error);
+      console.error(error);
       alert("Unable to generate PDF invoice. Please try again.");
     }
   }
 
-  // UPDATE ORDER STATUS WITH AUTOMATIC STOCK MANAGEMENT
+  // ORDER STATUS AND STOCK
 
   async function updateOrderStatus(id, status) {
     const { error } = await supabase.rpc(
@@ -1200,16 +1256,69 @@ function Admin() {
     );
 
     if (error) {
-      console.error("Order status update error:", error);
-
       alert("Unable to update order status:\n" + error.message);
-
       await loadOrders();
       await loadProducts();
       return;
     }
 
     await Promise.all([loadOrders(), loadProducts()]);
+  }
+
+  // DELETE ORDER
+
+  async function deleteOrder(orderId) {
+    if (deletingOrderId) return;
+
+    const confirmed = window.confirm(
+      "WARNING!\n\nAre you sure you want to permanently delete this order?\n\n" +
+      "This action cannot be undone.\n" +
+      "If stock was deducted, the quantities will be returned automatically."
+    );
+
+    if (!confirmed) return;
+
+    setDeletingOrderId(orderId);
+
+    try {
+      const { error } = await supabase.rpc(
+        "delete_order_with_stock",
+        {
+          p_order_id: orderId,
+        }
+      );
+
+      if (error) {
+        console.error("Delete order error:", error);
+        alert("Unable to delete order:\n" + error.message);
+        return;
+      }
+
+      setOrders((current) =>
+        current.filter((order) => order.id !== orderId)
+      );
+
+      setOrderItems((current) =>
+        current.filter((item) => item.order_id !== orderId)
+      );
+
+      await Promise.all([
+        loadProducts(),
+        loadOrders(),
+        loadOrderItems(),
+      ]);
+
+      setNotifications((current) =>
+        current.filter((notification) => notification.id !== orderId)
+      );
+
+      alert("Order deleted successfully.");
+    } catch (error) {
+      console.error(error);
+      alert("An unexpected error occurred while deleting the order.");
+    } finally {
+      setDeletingOrderId(null);
+    }
   }
 
   async function updatePaymentStatus(id, payment_status) {
@@ -1238,9 +1347,7 @@ function Admin() {
     }
 
     if (Notification.permission === "denied") {
-      alert(
-        "Notifications are blocked. Please allow them from your browser site settings."
-      );
+      alert("Notifications are blocked. Allow them from browser settings.");
       return;
     }
 
@@ -1351,7 +1458,6 @@ function Admin() {
     }
 
     if (result.error) {
-      console.error(result.error);
       alert("Unable to save product: " + result.error.message);
       setSaving(false);
       return;
@@ -1519,8 +1625,21 @@ function Admin() {
         <div className="admin-side-label">MAIN MENU</div>
 
         <button
+          className={`admin-side-link ${section === "dashboard" ? "selected" : ""}`}
+          onClick={() => {
+            setSection("dashboard");
+            setSearch("");
+          }}
+        >
+          <span>▦</span> Dashboard
+        </button>
+
+        <button
           className={`admin-side-link ${section === "orders" ? "selected" : ""}`}
-          onClick={() => setSection("orders")}
+          onClick={() => {
+            setSection("orders");
+            setSearch("");
+          }}
         >
           <span>▤</span> Orders
           <b>{orders.length}</b>
@@ -1528,7 +1647,10 @@ function Admin() {
 
         <button
           className={`admin-side-link ${section === "products" ? "selected" : ""}`}
-          onClick={() => setSection("products")}
+          onClick={() => {
+            setSection("products");
+            setSearch("");
+          }}
         >
           <span>□</span> Products
           <b>{products.length}</b>
@@ -1576,7 +1698,9 @@ function Admin() {
           <div>
             <span className="admin-breadcrumb">ALTMAX CLUB / ADMIN</span>
             <h1>
-              {section === "orders"
+              {section === "dashboard"
+                ? "Dashboard"
+                : section === "orders"
                 ? "Orders"
                 : section === "products"
                 ? "Products"
@@ -1658,176 +1782,325 @@ function Admin() {
         </header>
 
         <div className="admin-main-content">
-          <div className="admin-welcome">
-            <div>
-              <span>OVERVIEW</span>
-              <h2>Good to see you.</h2>
-              <p>Here's what's happening with your store today.</p>
-            </div>
 
-            <div className="admin-date">
-              {new Date().toLocaleDateString("en-GB", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-            </div>
-          </div>
+          {/* DASHBOARD */}
 
-          <div className="admin-stats-grid">
-            <div className="admin-stat-box">
-              <div className="admin-stat-top">
-                <span>TOTAL ORDERS</span>
-                <span className="admin-stat-icon">▤</span>
+          {section === "dashboard" && (
+            <div className="admin-section">
+              <div className="admin-welcome">
+                <div>
+                  <span>STORE OVERVIEW</span>
+                  <h2>Good to see you.</h2>
+                  <p>Here's what's happening with ALTMAX CLUB.</p>
+                </div>
+
+                <div className="admin-date">
+                  {new Date().toLocaleDateString("en-GB", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </div>
               </div>
-              <h2>{orders.length}</h2>
-              <small>All customer orders</small>
-            </div>
 
-            <div className="admin-stat-box">
-              <div className="admin-stat-top">
-                <span>TOTAL PRODUCTS</span>
-                <span className="admin-stat-icon">□</span>
+              <div className="admin-stats-grid">
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>TOTAL REVENUE</span>
+                    <span className="admin-stat-icon">EGP</span>
+                  </div>
+                  <h2>{formatMoney(dashboardStats.totalRevenue)}</h2>
+                  <small>From delivered orders</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>TOTAL ORDERS</span>
+                    <span className="admin-stat-icon">▤</span>
+                  </div>
+                  <h2>{dashboardStats.totalOrders}</h2>
+                  <small>All customer orders</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>PENDING ORDERS</span>
+                    <span className="admin-stat-icon">◷</span>
+                  </div>
+                  <h2>{dashboardStats.pendingOrders}</h2>
+                  <small>Waiting for processing</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>DELIVERED ORDERS</span>
+                    <span className="admin-stat-icon">✓</span>
+                  </div>
+                  <h2>{dashboardStats.deliveredOrders}</h2>
+                  <small>Successfully delivered</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>TOTAL PRODUCTS</span>
+                    <span className="admin-stat-icon">□</span>
+                  </div>
+                  <h2>{dashboardStats.totalProducts}</h2>
+                  <small>Products in catalogue</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>TOTAL STOCK</span>
+                    <span className="admin-stat-icon">▥</span>
+                  </div>
+                  <h2>{dashboardStats.totalStock}</h2>
+                  <small>Units currently available</small>
+                </div>
               </div>
-              <h2>{products.length}</h2>
-              <small>Products in catalogue</small>
-            </div>
 
-            <div className="admin-stat-box">
-              <div className="admin-stat-top">
-                <span>ACTIVE PRODUCTS</span>
-                <span className="admin-stat-icon">✓</span>
+              <div className="admin-section-heading" style={{ marginTop: "35px" }}>
+                <div>
+                  <h2>Order Status</h2>
+                  <p>Overview of all your orders.</p>
+                </div>
               </div>
-              <h2>{products.filter((p) => p.is_active).length}</h2>
-              <small>Visible in your store</small>
-            </div>
 
-            <div className="admin-stat-box">
-              <div className="admin-stat-top">
-                <span>ACTIVE OFFERS</span>
-                <span className="admin-stat-icon">％</span>
+              <div className="admin-stats-grid">
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>PROCESSING</span>
+                    <span className="admin-stat-icon">↻</span>
+                  </div>
+                  <h2>{dashboardStats.processingOrders}</h2>
+                  <small>Orders being prepared</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>CANCELLED</span>
+                    <span className="admin-stat-icon">×</span>
+                  </div>
+                  <h2>{dashboardStats.cancelledOrders}</h2>
+                  <small>Cancelled orders</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>ACTIVE PRODUCTS</span>
+                    <span className="admin-stat-icon">✓</span>
+                  </div>
+                  <h2>{dashboardStats.activeProducts}</h2>
+                  <small>Visible in your store</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>ACTIVE OFFERS</span>
+                    <span className="admin-stat-icon">％</span>
+                  </div>
+                  <h2>{bundleOffers.filter((offer) => offer.is_active).length}</h2>
+                  <small>Available bundle offers</small>
+                </div>
+
+                <div className="admin-stat-box">
+                  <div className="admin-stat-top">
+                    <span>ACTIVE COUPONS</span>
+                    <span className="admin-stat-icon">％</span>
+                  </div>
+                  <h2>{coupons.filter((coupon) => coupon.is_active).length}</h2>
+                  <small>Available promo codes</small>
+                </div>
               </div>
-              <h2>
-                {bundleOffers.filter((offer) => offer.is_active).length}
-              </h2>
-              <small>Available bundle offers</small>
-            </div>
 
-            <div className="admin-stat-box">
-              <div className="admin-stat-top">
-                <span>ACTIVE COUPONS</span>
-                <span className="admin-stat-icon">％</span>
-              </div>
-              <h2>
-                {coupons.filter((coupon) => coupon.is_active).length}
-              </h2>
-              <small>Available promo codes</small>
-            </div>
-          </div>
+              {/* REVENUE CHART */}
 
-          <div className="admin-toolbar">
-            <div className="admin-tabs">
-              <button
-                className={section === "orders" ? "active" : ""}
-                onClick={() => {
-                  setSection("orders");
-                  setSearch("");
-                }}
-              >
-                ORDERS
-              </button>
+              <div className="admin-product-form" style={{ marginTop: "30px" }}>
+                <div className="admin-form-heading">
+                  <div>
+                    <span>PERFORMANCE</span>
+                    <h3>Revenue — Last 7 Days</h3>
+                  </div>
+                  <strong>DELIVERED ORDERS</strong>
+                </div>
 
-              <button
-                className={section === "products" ? "active" : ""}
-                onClick={() => {
-                  setSection("products");
-                  setSearch("");
-                }}
-              >
-                PRODUCTS
-              </button>
-
-              <button
-                className={section === "offers" ? "active" : ""}
-                onClick={() => {
-                  setSection("offers");
-                  setSearch("");
-                }}
-              >
-                OFFERS
-              </button>
-
-              <button
-                className={section === "coupons" ? "active" : ""}
-                onClick={() => {
-                  setSection("coupons");
-                  setSearch("");
-                }}
-              >
-                COUPONS
-              </button>
-            </div>
-
-            <div className="admin-toolbar-actions">
-              {section === "orders" && (
-                <label className="admin-new-orders-toggle">
-                  <input
-                    type="checkbox"
-                    checked={newOrdersOnly}
-                    onChange={(e) => setNewOrdersOnly(e.target.checked)}
-                  />
-                  <span className="admin-toggle-slider"></span>
-                  <strong>NEW ORDERS ONLY</strong>
-                </label>
-              )}
-
-              {section === "orders" && (
-                <select
-                  className="admin-status-filter"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
+                    gap: "12px",
+                    alignItems: "end",
+                    minHeight: "230px",
+                    padding: "20px 5px",
+                  }}
                 >
-                  <option value="all">ALL STATUSES</option>
-                  <option value="pending">PENDING</option>
-                  <option value="processing">PROCESSING</option>
-                  <option value="shipped">SHIPPED</option>
-                  <option value="delivered">DELIVERED</option>
-                  <option value="cancelled">CANCELLED</option>
-                </select>
-              )}
+                  {lastSevenDays.map((day, index) => (
+                    <div
+                      key={index}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: "10px",
+                        height: "100%",
+                        justifyContent: "flex-end",
+                      }}
+                    >
+                      <strong style={{ fontSize: "11px", textAlign: "center" }}>
+                        {day.revenue > 0
+                          ? Number(day.revenue).toLocaleString("en-EG")
+                          : "—"}
+                      </strong>
 
-              <div className="admin-search">
-                <span>⌕</span>
-                <input
-                  placeholder={
-                    section === "orders"
-                      ? "Search by order ID, name or phone..."
-                      : section === "products"
-                      ? "Search products..."
-                      : section === "offers"
-                      ? "Search offers..."
-                      : "Search coupons..."
-                  }
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+                      <div
+                        title={`${day.label}: ${formatMoney(day.revenue)}`}
+                        style={{
+                          width: "100%",
+                          maxWidth: "55px",
+                          height: `${Math.max(
+                            5,
+                            (day.revenue / maxDailyRevenue) * 130
+                          )}px`,
+                          background: "#111",
+                          borderRadius: "5px 5px 0 0",
+                          transition: "height 0.3s ease",
+                        }}
+                      />
+
+                      <span style={{ fontSize: "11px", fontWeight: "700" }}>
+                        {day.label}
+                      </span>
+
+                      <small style={{ color: "#777" }}>
+                        {day.orders} orders
+                      </small>
+                    </div>
+                  ))}
+                </div>
               </div>
 
-              <button
-                className="admin-refresh-btn"
-                onClick={() => {
-                  loadOrders();
-                  loadOrderItems();
-                  loadProducts();
-                  loadBundleOffers();
-                  loadCoupons();
-                }}
-              >
-                ↻ REFRESH
-              </button>
+              {/* BEST SELLING PRODUCTS */}
+
+              <div className="admin-product-form" style={{ marginTop: "25px" }}>
+                <div className="admin-form-heading">
+                  <div>
+                    <span>PRODUCT PERFORMANCE</span>
+                    <h3>Best Selling Products</h3>
+                  </div>
+                  <strong>TOP 5</strong>
+                </div>
+
+                {bestSellingProducts.length === 0 ? (
+                  <div className="admin-empty">
+                    <h3>No sales data yet</h3>
+                    <p>Delivered orders will appear here.</p>
+                  </div>
+                ) : (
+                  <div style={{ overflowX: "auto" }}>
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        textAlign: "left",
+                        minWidth: "400px",
+                      }}
+                    >
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid #ddd" }}>
+                          <th style={{ padding: "15px 10px" }}>PRODUCT</th>
+                          <th style={{ padding: "15px 10px" }}>UNITS SOLD</th>
+                          <th style={{ padding: "15px 10px" }}>REVENUE</th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {bestSellingProducts.map((product, index) => (
+                          <tr
+                            key={product.name}
+                            style={{ borderBottom: "1px solid #eee" }}
+                          >
+                            <td style={{ padding: "15px 10px", fontWeight: "700" }}>
+                              <span style={{ marginRight: "10px", color: "#888" }}>
+                                0{index + 1}
+                              </span>
+                              {product.name}
+                            </td>
+                            <td style={{ padding: "15px 10px" }}>
+                              {product.quantity}
+                            </td>
+                            <td style={{ padding: "15px 10px", fontWeight: "700" }}>
+                              {formatMoney(product.revenue)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* RECENT ORDERS */}
+
+              <div className="admin-section-heading" style={{ marginTop: "35px" }}>
+                <div>
+                  <h2>Recent Orders</h2>
+                  <p>Latest customer activity.</p>
+                </div>
+
+                <button
+                  className="admin-add-btn"
+                  onClick={() => setSection("orders")}
+                >
+                  VIEW ALL ORDERS →
+                </button>
+              </div>
+
+              {orders.length === 0 ? (
+                <div className="admin-empty">
+                  <h3>No orders yet</h3>
+                  <p>New customer orders will appear here.</p>
+                </div>
+              ) : (
+                <div className="admin-orders-list">
+                  {orders.slice(0, 5).map((order) => (
+                    <article className="admin-order-card" key={order.id}>
+                      <div className="admin-order-heading">
+                        <div>
+                          <span className="admin-order-number">
+                            ORDER #{String(order.id).slice(0, 8)}
+                          </span>
+                          <h3>{order.customer_name}</h3>
+                          <small>{formatDate(order.created_at)}</small>
+                        </div>
+
+                        <strong className="admin-order-total">
+                          {formatMoney(order.total)}
+                        </strong>
+                      </div>
+
+                      <div className="admin-order-info">
+                        <div>
+                          <span>PHONE</span>
+                          <strong>{order.phone}</strong>
+                        </div>
+
+                        <div>
+                          <span>PAYMENT</span>
+                          <strong>{order.payment_method}</strong>
+                        </div>
+
+                        <div>
+                          <span>STATUS</span>
+                          <strong>{String(order.status || "pending").toUpperCase()}</strong>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
           {/* ORDERS */}
 
@@ -1835,9 +2108,7 @@ function Admin() {
             <div className="admin-section">
               <div className="admin-section-heading">
                 <div>
-                  <h2>
-                    {newOrdersOnly ? "New Orders Only" : "Recent Orders"}
-                  </h2>
+                  <h2>{newOrdersOnly ? "New Orders Only" : "Recent Orders"}</h2>
                   <p>
                     {newOrdersOnly
                       ? "Showing pending orders only."
@@ -1852,11 +2123,7 @@ function Admin() {
                 <div className="admin-empty">
                   <div>▤</div>
                   <h3>No orders found</h3>
-                  <p>
-                    {newOrdersOnly
-                      ? "There are no pending orders right now."
-                      : "Try another search or change the status filter."}
-                  </p>
+                  <p>Try another search or change the status filter.</p>
                 </div>
               ) : (
                 <div className="admin-orders-list">
@@ -1879,7 +2146,7 @@ function Admin() {
                           </div>
 
                           <strong className="admin-order-total">
-                            EGP {pricing.total.toLocaleString()}
+                            {formatMoney(pricing.total)}
                           </strong>
                         </div>
 
@@ -1897,9 +2164,7 @@ function Admin() {
                           <div>
                             <span>LOCATION</span>
                             <strong>
-                              {[order.city, order.country]
-                                .filter(Boolean)
-                                .join(", ") || "—"}
+                              {[order.city, order.country].filter(Boolean).join(", ") || "—"}
                             </strong>
                           </div>
 
@@ -1941,16 +2206,9 @@ function Admin() {
                                   )}
 
                                   <strong>{item.product_name}</strong>
-
-                                  <span>
-                                    {item.size} / {item.color}
-                                  </span>
-
+                                  <span>{item.size} / {item.color}</span>
                                   <span>× {item.quantity}</span>
-
-                                  <b>
-                                    EGP {Number(item.price).toLocaleString()}
-                                  </b>
+                                  <b>{formatMoney(item.price)}</b>
                                 </div>
                               );
                             })
@@ -1966,68 +2224,26 @@ function Admin() {
                             color: "#111",
                           }}
                         >
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              gap: "12px",
-                              marginBottom: "10px",
-                            }}
-                          >
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px" }}>
                             <span>Subtotal</span>
-                            <strong>EGP {pricing.subtotal.toFixed(2)}</strong>
+                            <strong>{formatMoney(pricing.subtotal)}</strong>
                           </div>
 
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              gap: "12px",
-                              marginBottom: "10px",
-                              color: "#16803c",
-                            }}
-                          >
-                            <span>
-                              Bundle Discount ({pricing.discountPercent.toFixed(2)}%)
-                            </span>
-                            <strong>
-                              - EGP {pricing.discountAmount.toFixed(2)}
-                            </strong>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px", color: "#16803c" }}>
+                            <span>Bundle Discount ({pricing.discountPercent.toFixed(2)}%)</span>
+                            <strong>- {formatMoney(pricing.discountAmount)}</strong>
                           </div>
 
                           {Number(order.coupon_discount_amount) > 0 && (
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                gap: "12px",
-                                marginBottom: "10px",
-                                color: "#16803c",
-                              }}
-                            >
-                              <span>
-                                Coupon Discount ({order.coupon_code})
-                              </span>
-                              <strong>
-                                - EGP {Number(
-                                  order.coupon_discount_amount
-                                ).toFixed(2)}
-                              </strong>
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px", color: "#16803c" }}>
+                              <span>Coupon Discount ({order.coupon_code})</span>
+                              <strong>- {formatMoney(order.coupon_discount_amount)}</strong>
                             </div>
                           )}
 
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              gap: "12px",
-                              borderTop: "1px solid #ddd",
-                              paddingTop: "12px",
-                              fontSize: "18px",
-                            }}
-                          >
+                          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #ddd", paddingTop: "12px", fontSize: "18px" }}>
                             <strong>Final Total</strong>
-                            <strong>EGP {pricing.total.toFixed(2)}</strong>
+                            <strong>{formatMoney(pricing.total)}</strong>
                           </div>
                         </div>
 
@@ -2046,6 +2262,17 @@ function Admin() {
                             onClick={() => downloadInvoice(order, items)}
                           >
                             DOWNLOAD PDF ↓
+                          </button>
+
+                          <button
+                            type="button"
+                            className="admin-delete-order-btn"
+                            onClick={() => deleteOrder(order.id)}
+                            disabled={deletingOrderId !== null}
+                          >
+                            {deletingOrderId === order.id
+                              ? "DELETING..."
+                              : "DELETE ORDER"}
                           </button>
                         </div>
 
@@ -2112,9 +2339,7 @@ function Admin() {
                 <div className="admin-form-heading">
                   <div>
                     <span>PRODUCT EDITOR</span>
-                    <h3>
-                      {editingProduct ? "Edit Product" : "Add New Product"}
-                    </h3>
+                    <h3>{editingProduct ? "Edit Product" : "Add New Product"}</h3>
                   </div>
 
                   {editingProduct && (
@@ -2145,7 +2370,6 @@ function Admin() {
                       step="0.01"
                       value={productForm.price}
                       onChange={updateProductForm}
-                      placeholder="500"
                       required
                     />
                   </label>
@@ -2291,13 +2515,7 @@ function Admin() {
                           <div className="admin-no-image">ALTMAX.</div>
                         )}
 
-                        <span
-                          className={
-                            product.is_active
-                              ? "product-status active"
-                              : "product-status hidden"
-                          }
-                        >
+                        <span className={product.is_active ? "product-status active" : "product-status hidden"}>
                           {product.is_active ? "ACTIVE" : "HIDDEN"}
                         </span>
                       </div>
@@ -2305,11 +2523,7 @@ function Admin() {
                       <div className="admin-product-details">
                         <span>{product.category}</span>
                         <h3>{product.name}</h3>
-
-                        <strong>
-                          EGP {Number(product.price).toLocaleString()}
-                        </strong>
-
+                        <strong>{formatMoney(product.price)}</strong>
                         <p>Stock: {product.stock} units</p>
 
                         <div className="admin-product-actions">
@@ -2318,17 +2532,11 @@ function Admin() {
                           </button>
 
                           {product.is_active ? (
-                            <button
-                              className="danger"
-                              onClick={() => hideProduct(product)}
-                            >
+                            <button className="danger" onClick={() => hideProduct(product)}>
                               HIDE
                             </button>
                           ) : (
-                            <button
-                              className="success"
-                              onClick={() => showProduct(product)}
-                            >
+                            <button className="success" onClick={() => showProduct(product)}>
                               PUBLISH
                             </button>
                           )}
@@ -2348,9 +2556,7 @@ function Admin() {
               <div className="admin-section-heading">
                 <div>
                   <h2>Bundle Offers</h2>
-                  <p>
-                    Create and manage automatic discounts for multiple items.
-                  </p>
+                  <p>Create and manage automatic discounts for multiple items.</p>
                 </div>
 
                 <button className="admin-add-btn" onClick={startNewOffer}>
@@ -2366,11 +2572,7 @@ function Admin() {
                 <div className="admin-form-heading">
                   <div>
                     <span>OFFER EDITOR</span>
-                    <h3>
-                      {editingOffer
-                        ? "Edit Bundle Offer"
-                        : "Create Bundle Offer"}
-                    </h3>
+                    <h3>{editingOffer ? "Edit Bundle Offer" : "Create Bundle Offer"}</h3>
                   </div>
 
                   {editingOffer && (
@@ -2392,9 +2594,6 @@ function Admin() {
                       onChange={updateOfferForm}
                       required
                     />
-                    <small>
-                      The offer applies when the cart reaches this quantity.
-                    </small>
                   </label>
 
                   <label>
@@ -2409,9 +2608,6 @@ function Admin() {
                       onChange={updateOfferForm}
                       required
                     />
-                    <small>
-                      Enter a discount greater than 0 and up to 100.
-                    </small>
                   </label>
                 </div>
 
@@ -2435,11 +2631,7 @@ function Admin() {
                     type="submit"
                     disabled={offersSaving}
                   >
-                    {offersSaving
-                      ? "SAVING..."
-                      : editingOffer
-                      ? "SAVE CHANGES →"
-                      : "CREATE OFFER →"}
+                    {offersSaving ? "SAVING..." : editingOffer ? "SAVE CHANGES →" : "CREATE OFFER →"}
                   </button>
                 </div>
               </form>
@@ -2462,46 +2654,19 @@ function Admin() {
                 <div className="admin-products-grid">
                   {filteredOffers.map((offer) => (
                     <article className="admin-product-card" key={offer.id}>
-                      <div
-                        className="admin-product-details"
-                        style={{ padding: "25px" }}
-                      >
+                      <div className="admin-product-details" style={{ padding: "25px" }}>
                         <span>BUNDLE OFFER</span>
-
-                        <h3
-                          style={{
-                            fontSize: "42px",
-                            margin: "12px 0",
-                          }}
-                        >
+                        <h3 style={{ fontSize: "42px", margin: "12px 0" }}>
                           {Number(offer.discount_percent)}% OFF
                         </h3>
-
                         <strong>Buy {offer.min_items} or more items</strong>
 
                         <p style={{ marginTop: "12px" }}>
-                          Status:{" "}
-                          <strong
-                            style={{
-                              color: offer.is_active ? "#16803c" : "#b42318",
-                            }}
-                          >
-                            {offer.is_active ? "ACTIVE" : "INACTIVE"}
-                          </strong>
+                          Status: <strong>{offer.is_active ? "ACTIVE" : "INACTIVE"}</strong>
                         </p>
 
-                        <div
-                          className="admin-product-actions"
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: "8px",
-                            marginTop: "20px",
-                          }}
-                        >
-                          <button type="button" onClick={() => editOffer(offer)}>
-                            EDIT
-                          </button>
+                        <div className="admin-product-actions" style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "20px" }}>
+                          <button type="button" onClick={() => editOffer(offer)}>EDIT</button>
 
                           <button
                             type="button"
@@ -2525,21 +2690,10 @@ function Admin() {
                 </div>
               )}
 
-              <div
-                style={{
-                  marginTop: "25px",
-                  padding: "20px",
-                  background: "#f4f4f4",
-                  borderRadius: "8px",
-                  color: "#333",
-                }}
-              >
+              <div style={{ marginTop: "25px", padding: "20px", background: "#f4f4f4", borderRadius: "8px", color: "#333" }}>
                 <strong>How bundle offers work</strong>
                 <p style={{ marginTop: "8px", lineHeight: 1.7 }}>
-                  The store should apply the highest active offer whose
-                  minimum item quantity is reached. Item quantities are
-                  counted across the entire cart, including different
-                  products, sizes, colors, and categories.
+                  The store should apply the highest active offer whose minimum item quantity is reached. Item quantities are counted across the entire cart.
                 </p>
               </div>
             </div>
@@ -2552,9 +2706,7 @@ function Admin() {
               <div className="admin-section-heading">
                 <div>
                   <h2>Promo Coupons</h2>
-                  <p>
-                    Create and manage discount codes for your customers.
-                  </p>
+                  <p>Create and manage discount codes for your customers.</p>
                 </div>
 
                 <button className="admin-add-btn" onClick={startNewCoupon}>
@@ -2570,9 +2722,7 @@ function Admin() {
                 <div className="admin-form-heading">
                   <div>
                     <span>COUPON EDITOR</span>
-                    <h3>
-                      {editingCoupon ? "Edit Coupon" : "Create New Coupon"}
-                    </h3>
+                    <h3>{editingCoupon ? "Edit Coupon" : "Create New Coupon"}</h3>
                   </div>
 
                   {editingCoupon && (
@@ -2594,9 +2744,6 @@ function Admin() {
                       maxLength="50"
                       required
                     />
-                    <small>
-                      English letters, numbers, hyphens and underscores.
-                    </small>
                   </label>
 
                   <label>
@@ -2624,9 +2771,7 @@ function Admin() {
                       onChange={updateCouponForm}
                       placeholder="Unlimited"
                     />
-                    <small>
-                      Leave empty for unlimited uses.
-                    </small>
+                    <small>Leave empty for unlimited uses.</small>
                   </label>
 
                   <label>
@@ -2637,9 +2782,7 @@ function Admin() {
                       value={couponForm.expires_at}
                       onChange={updateCouponForm}
                     />
-                    <small>
-                      Leave empty if the coupon does not expire.
-                    </small>
+                    <small>Leave empty if the coupon does not expire.</small>
                   </label>
                 </div>
 
@@ -2654,9 +2797,7 @@ function Admin() {
                     <span></span>
                     <div>
                       <strong>Coupon is active</strong>
-                      <small>
-                        Active coupons can be used by customers.
-                      </small>
+                      <small>Active coupons can be used by customers.</small>
                     </div>
                   </label>
 
@@ -2665,11 +2806,7 @@ function Admin() {
                     type="submit"
                     disabled={couponsSaving}
                   >
-                    {couponsSaving
-                      ? "SAVING..."
-                      : editingCoupon
-                      ? "SAVE CHANGES →"
-                      : "CREATE COUPON →"}
+                    {couponsSaving ? "SAVING..." : editingCoupon ? "SAVE CHANGES →" : "CREATE COUPON →"}
                   </button>
                 </div>
               </form>
@@ -2702,57 +2839,26 @@ function Admin() {
 
                     return (
                       <article className="admin-product-card" key={coupon.id}>
-                        <div
-                          className="admin-product-details"
-                          style={{ padding: "25px" }}
-                        >
+                        <div className="admin-product-details" style={{ padding: "25px" }}>
                           <span>PROMO CODE</span>
 
-                          <h3
-                            style={{
-                              fontSize: "32px",
-                              margin: "12px 0",
-                              letterSpacing: "2px",
-                              overflowWrap: "anywhere",
-                            }}
-                          >
+                          <h3 style={{ fontSize: "32px", margin: "12px 0", letterSpacing: "2px", overflowWrap: "anywhere" }}>
                             {coupon.code}
                           </h3>
 
-                          <strong
-                            style={{
-                              fontSize: "25px",
-                              display: "block",
-                              marginBottom: "15px",
-                            }}
-                          >
+                          <strong style={{ fontSize: "25px", display: "block", marginBottom: "15px" }}>
                             {Number(coupon.discount_percent)}% OFF
                           </strong>
 
-                          <p>
-                            Uses: {coupon.used_count || 0} /{" "}
-                            {coupon.max_uses ?? "Unlimited"}
-                          </p>
+                          <p>Uses: {coupon.used_count || 0} / {coupon.max_uses ?? "Unlimited"}</p>
 
                           <p style={{ marginTop: "8px" }}>
-                            Expires:{" "}
-                            {coupon.expires_at
-                              ? formatDate(coupon.expires_at)
-                              : "Never"}
+                            Expires: {coupon.expires_at ? formatDate(coupon.expires_at) : "Never"}
                           </p>
 
                           <p style={{ marginTop: "12px" }}>
                             Status:{" "}
-                            <strong
-                              style={{
-                                color:
-                                  coupon.is_active &&
-                                  !expired &&
-                                  !usageLimitReached
-                                    ? "#16803c"
-                                    : "#b42318",
-                              }}
-                            >
+                            <strong>
                               {!coupon.is_active
                                 ? "INACTIVE"
                                 : expired
@@ -2763,19 +2869,8 @@ function Admin() {
                             </strong>
                           </p>
 
-                          <div
-                            className="admin-product-actions"
-                            style={{
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: "8px",
-                              marginTop: "20px",
-                            }}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => editCoupon(coupon)}
-                            >
+                          <div className="admin-product-actions" style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "20px" }}>
+                            <button type="button" onClick={() => editCoupon(coupon)}>
                               EDIT
                             </button>
 
@@ -2802,21 +2897,10 @@ function Admin() {
                 </div>
               )}
 
-              <div
-                style={{
-                  marginTop: "25px",
-                  padding: "20px",
-                  background: "#f4f4f4",
-                  borderRadius: "8px",
-                  color: "#333",
-                }}
-              >
+              <div style={{ marginTop: "25px", padding: "20px", background: "#f4f4f4", borderRadius: "8px", color: "#333" }}>
                 <strong>How promo coupons work</strong>
                 <p style={{ marginTop: "8px", lineHeight: 1.7 }}>
-                  Customers can enter a coupon code during checkout. The
-                  coupon discount is calculated after the bundle offer
-                  discount. Each coupon is validated again by the server
-                  before the order is created.
+                  Customers can enter a coupon code during checkout. The coupon discount is calculated after the bundle offer discount. Each coupon is validated again by the server before the order is created.
                 </p>
               </div>
             </div>
