@@ -27,6 +27,8 @@ function getActiveSalePrice(product, currentTime = Date.now()) {
 
 function App() {
   const [language, setLanguage] = useState("EN");
+  const [supportOpen, setSupportOpen] = useState(false);
+
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
@@ -93,6 +95,11 @@ function App() {
     about: isArabic ? "من نحن" : "ABOUT",
     cart: isArabic ? "السلة" : "CART",
     account: isArabic ? "حسابي" : "MY ACCOUNT",
+
+    support: isArabic ? "الدعم والتواصل" : "SUPPORT",
+    contactUs: isArabic ? "تواصل معنا" : "CONTACT US",
+    whatsapp: isArabic ? "تواصل عبر واتساب" : "CHAT WITH US",
+    instagram: isArabic ? "تابعنا على إنستجرام" : "FOLLOW US",
 
     login: isArabic ? "تسجيل الدخول" : "SIGN IN",
     signup: isArabic ? "إنشاء حساب جديد" : "CREATE ACCOUNT",
@@ -542,6 +549,7 @@ function App() {
       if (e.key === "Escape") {
         setAccountOpen(false);
         setImagePreview(null);
+        setSupportOpen(false);
       }
     }
 
@@ -612,7 +620,8 @@ function App() {
       totalAfterBundle - couponDiscountAmount
     ).toFixed(2)
   );
-    // تطبيق الكوبون
+
+  // تطبيق الكوبون
   async function applyCoupon() {
     const code = couponInput.trim().toUpperCase();
 
@@ -846,6 +855,67 @@ function App() {
 
   return (
     <div className="app" dir={isArabic ? "rtl" : "ltr"}>
+
+      {/* SUPPORT BAR */}
+      <div className="support-bar">
+        <div className="support-bar-inner">
+          <span className="support-caption">
+            {t.contactUs}
+          </span>
+
+          <div className="support-menu-wrapper">
+            <button
+              type="button"
+              className={`support-toggle ${supportOpen ? "active" : ""}`}
+              onClick={() => setSupportOpen((current) => !current)}
+              aria-expanded={supportOpen}
+              aria-haspopup="true"
+            >
+              <span className="support-icon">✦</span>
+              {t.support}
+              <span className="support-arrow">
+                {supportOpen ? "−" : "+"}
+              </span>
+            </button>
+
+            {supportOpen && (
+              <div className="support-dropdown">
+                <a
+                  href="https://wa.me/201505309230"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setSupportOpen(false)}
+                >
+                  <span className="support-link-icon">◉</span>
+
+                  <span>
+                    <strong>WhatsApp</strong>
+                    <small>{t.whatsapp}</small>
+                  </span>
+
+                  <span className="support-external">↗</span>
+                </a>
+
+                <a
+                  href="https://www.instagram.com/altmax.club/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setSupportOpen(false)}
+                >
+                  <span className="support-link-icon">◎</span>
+
+                  <span>
+                    <strong>Instagram</strong>
+                    <small>@altmax.club</small>
+                  </span>
+
+                  <span className="support-external">↗</span>
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* NAVBAR */}
       <header className="navbar">
@@ -1312,7 +1382,8 @@ function App() {
             </a>
           </section>
         )}
-                {/* PRODUCTS */}
+
+        {/* PRODUCTS */}
         <section className="products-section" id="shop">
           <div className="section-heading">
             <p>{t.collection}</p>
