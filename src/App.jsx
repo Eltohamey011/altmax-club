@@ -254,7 +254,10 @@ function App() {
     address: "",
     payment: "Cash on Delivery",
   });
-
+// SMART SHIPPING
+const [shippingZones, setShippingZones] = useState([]);
+const [selectedGovernorate, setSelectedGovernorate] = useState("");
+const [selectedShippingArea, setSelectedShippingArea] = useState("");
   useEffect(() => {
     async function fetchStoreData() {
       try {
@@ -346,6 +349,22 @@ function App() {
           "Unable to load products. Please refresh the page."
         );
       } finally {
+      // LOAD ACTIVE SHIPPING ZONES
+const { data: shippingData, error: shippingError } = await supabase
+  .from("shipping_zones")
+  .select("*")
+  .eq("is_active", true)
+  .order("governorate")
+  .order("area");
+
+if (shippingError) {
+  console.error("Shipping zones error:", shippingError);
+  setShippingZones([]);
+} else {
+  setShippingZones(shippingData || []);
+}
+
+setLoading(false);
         setLoading(false);
       }
     }
@@ -675,7 +694,26 @@ function App() {
       totalAfterBundle - couponDiscountAmount
     ).toFixed(2)
   );
+// SMART SHIPPING CALCULATIONS
+const governorates = [
+  ...new Set(shippingZones.map((zone) => zone.governorate)),
+];
 
+const availableShippingAreas = shippingZones.filter(
+  (zone) => zone.governorate === selectedGovernorate
+);
+
+const selectedShippingZone = shippingZones.find(
+  (zone) =>
+    zone.governorate === selectedGovernorate &&
+    zone.area === selectedShippingArea
+);
+
+const shippingFee = selectedShippingZone
+  ? Number(selectedShippingZone.shipping_fee || 0)
+  : 0;
+
+const grandTotal = Number((total + shippingFee).toFixed(2));
   async function applyCoupon() {
     const code = couponInput.trim().toUpperCase();
 
@@ -833,20 +871,30 @@ function App() {
         color: item.selectedColor,
         quantity: Number(item.quantity || 1),
       }));
-
+if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
+  alert(
+    isArabic
+      ? "من فضلك اختر المحافظة والمنطقة أولاً."
+      : "Please select your governorate and area."
+  );
+  return;
+}
       const { data, error } = await supabase.functions.invoke(
         "super-endpoint",
         {
           body: {
-            customer: {
-              name: customer.name.trim(),
-              phone: String(customer.phone || "").trim(),
-              email: customer.email.trim() || user?.email || "",
-              country: customer.country,
-              city: customer.city.trim(),
-              address: customer.address.trim(),
-              payment: customer.payment,
-            },
+           customer: {
+  name: customer.name.trim(),
+  phone: String(customer.phone || "").trim(),
+  email: customer.email.trim() || user?.email || "",
+  country: customer.country,
+  city: selectedShippingArea,
+  governorate: selectedGovernorate,
+  area: selectedShippingArea,
+  shipping_fee: shippingFee,
+  address: customer.address.trim(),
+  payment: customer.payment,
+},
             items: orderItems,
             turnstileToken,
             couponCode: appliedCouponCode || null,
@@ -1916,11 +1964,27 @@ function App() {
                   onChange={updateCustomer}
                   placeholder={t.email}
                 />
-              </label>
+          </label>
 
-              <label>
-                {t.country}
+          <label>
+            {isArabic ? "العنوان بالتفصيل" : "Full Address"}
 
+            <input
+              type="text"
+              name="address"
+              value={customer.address}
+              onChange={updateCustomer}
+              placeholder={
+                isArabic
+                  ? "اسم الشارع ورقم العقار"
+                  : "Street name and building number"
+              }
+              required
+            />
+          </label>
+
+          <label>
+            {t.country}
                 <select
                   name="country"
                   value={customer.country}
@@ -1938,32 +2002,49 @@ function App() {
                 </select>
               </label>
 
-              <label>
-                {t.city}
+             <label>
+  {isArabic ? "المحافظة" : "Governorate"}
 
-                <input
-                  type="text"
-                  name="city"
-                  value={customer.city}
-                  onChange={updateCustomer}
-                  placeholder={t.city}
-                  required
-                />
-              </label>
+  <select
+    value={selectedGovernorate}
+    onChange={(e) => {
+      setSelectedGovernorate(e.target.value);
+      setSelectedShippingArea("");
+    }}
+    required
+  >
+    <option value="">
+      {isArabic ? "اختر المحافظة" : "Select Governorate"}
+    </option>
 
-              <label>
-                {t.address}
+    {governorates.map((governorate) => (
+      <option key={governorate} value={governorate}>
+        {governorate}
+      </option>
+    ))}
+  </select>
+</label>
 
-                <textarea
-                  name="address"
-                  value={customer.address}
-                  onChange={updateCustomer}
-                  placeholder={t.address}
-                  rows="4"
-                  required
-                />
-              </label>
+<label>
+  {isArabic ? "المنطقة" : "Area"}
 
+  <select
+    value={selectedShippingArea}
+    onChange={(e) => setSelectedShippingArea(e.target.value)}
+    disabled={!selectedGovernorate}
+    required
+  >
+    <option value="">
+      {isArabic ? "اختر المنطقة" : "Select Area"}
+    </option>
+
+    {availableShippingAreas.map((zone) => (
+      <option key={zone.id} value={zone.area}>
+        {zone.area}
+      </option>
+    ))}
+  </select>
+</label>
               <label>
                 {t.payment}
 
@@ -2021,7 +2102,14 @@ function App() {
                 )}
 
                 <h2>
-                  {t.total}: EGP {total.toLocaleString("en-EG")}
+                  <p>
+  {isArabic ? "تكلفة الشحن" : "Shipping Fee"}: EGP{" "}
+  {shippingFee.toLocaleString("en-EG")}
+</p>
+
+<h2>
+  {t.total}: EGP {grandTotal.toLocaleString("en-EG")}
+</h2>
                 </h2>
               </div>
 

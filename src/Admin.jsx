@@ -151,7 +151,19 @@ function Admin() {
       supabase.removeChannel(channel);
     };
   }, [isAdmin]);
+// SHIPPING ZONES
 
+const [shippingZones, setShippingZones] = useState([]);
+const [shippingLoading, setShippingLoading] = useState(false);
+const [shippingSaving, setShippingSaving] = useState(false);
+const [editingShippingZone, setEditingShippingZone] = useState(null);
+
+const [shippingForm, setShippingForm] = useState({
+  governorate: "",
+  area: "",
+  shipping_fee: 0,
+  is_active: true,
+});
   // AUTHENTICATION
 
   async function checkSession() {
@@ -187,6 +199,7 @@ function Admin() {
         loadOrderItems(),
         loadBundleOffers(),
         loadCoupons(),
+        loadShippingZones(),
       ]);
     }
 
@@ -361,7 +374,139 @@ function Admin() {
     }
     await loadCategories();
   }
+// LOAD SHIPPING ZONES
 
+async function loadShippingZones() {
+  setShippingLoading(true);
+
+  const { data, error } = await supabase
+    .from("shipping_zones")
+    .select("*")
+    .order("governorate")
+    .order("area");
+
+  if (error) {
+    console.error("Shipping zones error:", error);
+    setError("Failed to load shipping zones.");
+    setShippingZones([]);
+  } else {
+    setShippingZones(data || []);
+  }
+
+  setShippingLoading(false);
+}
+// SHIPPING ZONES MANAGEMENT
+
+function startNewShippingZone() {
+  setEditingShippingZone(null);
+
+  setShippingForm({
+    governorate: "",
+    area: "",
+    shipping_fee: 0,
+    is_active: true,
+  });
+}
+
+function editShippingZone(zone) {
+  setEditingShippingZone(zone);
+
+  setShippingForm({
+    governorate: zone.governorate || "",
+    area: zone.area || "",
+    shipping_fee: zone.shipping_fee ?? 0,
+    is_active: zone.is_active,
+  });
+}
+
+async function saveShippingZone(e) {
+  e.preventDefault();
+
+  const governorate = shippingForm.governorate.trim();
+  const area = shippingForm.area.trim();
+  const shippingFee = Number(shippingForm.shipping_fee);
+
+  if (!governorate || !area) {
+    setError("Please enter governorate and area.");
+    return;
+  }
+
+  if (!Number.isFinite(shippingFee) || shippingFee < 0) {
+    setError("Please enter a valid shipping fee.");
+    return;
+  }
+
+  setShippingSaving(true);
+  setError("");
+
+  const zoneData = {
+    governorate,
+    area,
+    shipping_fee: shippingFee,
+    is_active: shippingForm.is_active,
+  };
+
+  let result;
+
+  if (editingShippingZone) {
+    result = await supabase
+      .from("shipping_zones")
+      .update(zoneData)
+      .eq("id", editingShippingZone.id);
+  } else {
+    result = await supabase
+      .from("shipping_zones")
+      .insert([zoneData]);
+  }
+
+  if (result.error) {
+    console.error("Save shipping zone error:", result.error);
+    setError(
+      result.error.code === "23505"
+        ? "This area already exists in this governorate."
+        : result.error.message
+    );
+  } else {
+    startNewShippingZone();
+    await loadShippingZones();
+  }
+
+  setShippingSaving(false);
+}
+
+async function toggleShippingZone(zone) {
+  const { error } = await supabase
+    .from("shipping_zones")
+    .update({ is_active: !zone.is_active })
+    .eq("id", zone.id);
+
+  if (error) {
+    setError(error.message);
+    return;
+  }
+
+  await loadShippingZones();
+}
+
+async function deleteShippingZone(zone) {
+  const confirmed = window.confirm(
+    `Are you sure you want to delete ${zone.area} - ${zone.governorate}?`
+  );
+
+  if (!confirmed) return;
+
+  const { error } = await supabase
+    .from("shipping_zones")
+    .delete()
+    .eq("id", zone.id);
+
+  if (error) {
+    setError(error.message);
+    return;
+  }
+
+  await loadShippingZones();
+}
   // BUNDLE OFFERS
 
   async function loadBundleOffers() {
@@ -1054,11 +1199,11 @@ function Admin() {
             <p>${escapeHTML(order.email || "—")}</p>
           </div>
           <div>
-            <h3>DELIVERY DETAILS</h3>
-            <p>${escapeHTML(order.address || "—")}</p>
-            <p>${escapeHTML([order.city, order.country].filter(Boolean).join(", ") || "—")}</p>
-          </div>
-        </div>
+  <h3>DELIVERY DETAILS</h3>
+  <p>${escapeHTML(order.address || "—")}</p>
+  <p>${escapeHTML([order.area, order.governorate, order.country].filter(Boolean).join(", ") || "—")}</p>
+  <p><strong>Shipping Fee:</strong> EGP ${Number(order.shipping_fee || 0).toLocaleString("en-EG")}</p>
+</div>
 
         <h3>ORDER ITEMS</h3>
         <table>
@@ -1298,73 +1443,107 @@ function Admin() {
 
       let finalY = doc.lastAutoTable.finalY + 15;
 
-      if (finalY > 235) {
-        doc.addPage();
-        finalY = 25;
-      }
+if (finalY > 215) {
+  doc.addPage();
+  finalY = 25;
+}
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text("PAYMENT INFORMATION", 14, finalY);
+doc.setFont("helvetica", "bold");
+doc.setFontSize(11);
+doc.text("PAYMENT INFORMATION", 14, finalY);
 
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
+doc.setFont("helvetica", "normal");
+doc.setFontSize(9);
 
-      doc.text(
-        `Method: ${String(order.payment_method || "—")}`,
-        14,
-        finalY + 8
-      );
+doc.text(
+  `Method: ${String(order.payment_method || "—")}`,
+  14,
+  finalY + 8
+);
 
-      doc.text(
-        `Payment Status: ${String(order.payment_status || "pending")}`,
-        14,
-        finalY + 15
-      );
+doc.text(
+  `Payment Status: ${String(order.payment_status || "pending")}`,
+  14,
+  finalY + 15
+);
 
-      doc.text(
-        `Order Status: ${String(order.status || "pending")}`,
-        14,
-        finalY + 22
-      );
+doc.text(
+  `Order Status: ${String(order.status || "pending")}`,
+  14,
+  finalY + 22
+);
 
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      doc.setTextColor(0, 0, 0);
+doc.setFont("helvetica", "normal");
+doc.setFontSize(10);
+doc.setTextColor(0, 0, 0);
 
-      doc.text(
-        `Original Subtotal: EGP ${pricing.originalSubtotal.toFixed(2)}`,
-        pageWidth - 14, finalY + 8, { align: "right" }
-      );
-      if (pricing.flashSaleDiscount > 0) {
-        doc.setTextColor(220, 38, 38);
-        doc.text(`Flash Sale Savings: - EGP ${pricing.flashSaleDiscount.toFixed(2)}`,
-          pageWidth - 14, finalY + 16, { align: "right" });
-      }
-      doc.setTextColor(0, 0, 0);
-      doc.text(`Subtotal After Flash Sale: EGP ${pricing.subtotal.toFixed(2)}`,
-        pageWidth - 14, finalY + 24, { align: "right" });
-      doc.setTextColor(22, 128, 60);
-      doc.text(`Bundle Discount (${pricing.discountPercent.toFixed(2)}%): - EGP ${pricing.discountAmount.toFixed(2)}`,
-        pageWidth - 14, finalY + 32, { align: "right" });
-      let totalLineY = finalY + 44;
-      if (Number(order.coupon_discount_amount) > 0) {
-        doc.text(`Coupon (${String(order.coupon_code || "")}): - EGP ${Number(order.coupon_discount_amount).toFixed(2)}`,
-          pageWidth - 14, finalY + 40, { align: "right" });
-        totalLineY = finalY + 52;
-      }
+doc.text(
+  `Original Subtotal: EGP ${pricing.originalSubtotal.toFixed(2)}`,
+  pageWidth - 14,
+  finalY + 8,
+  { align: "right" }
+);
 
-      doc.setTextColor(0, 0, 0);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(15);
+if (pricing.flashSaleDiscount > 0) {
+  doc.setTextColor(220, 38, 38);
+  doc.text(
+    `Flash Sale Savings: - EGP ${pricing.flashSaleDiscount.toFixed(2)}`,
+    pageWidth - 14,
+    finalY + 16,
+    { align: "right" }
+  );
+}
 
-      doc.text(
-        `FINAL TOTAL: EGP ${pricing.total.toFixed(2)}`,
-        pageWidth - 14,
-        totalLineY,
-        { align: "right" }
-      );
+doc.setTextColor(0, 0, 0);
 
+doc.text(
+  `Subtotal After Flash Sale: EGP ${pricing.subtotal.toFixed(2)}`,
+  pageWidth - 14,
+  finalY + 24,
+  { align: "right" }
+);
+
+doc.setTextColor(22, 128, 60);
+
+doc.text(
+  `Bundle Discount (${pricing.discountPercent.toFixed(2)}%): - EGP ${pricing.discountAmount.toFixed(2)}`,
+  pageWidth - 14,
+  finalY + 32,
+  { align: "right" }
+);
+
+let totalLineY = finalY + 60;
+
+if (Number(order.coupon_discount_amount) > 0) {
+  doc.text(
+    `Coupon (${String(order.coupon_code || "")}): - EGP ${Number(order.coupon_discount_amount).toFixed(2)}`,
+    pageWidth - 14,
+    finalY + 40,
+    { align: "right" }
+  );
+}
+
+doc.setTextColor(0, 0, 0);
+
+doc.setFont("helvetica", "normal");
+doc.setFontSize(10);
+
+doc.text(
+  `Shipping Fee: EGP ${Number(order.shipping_fee || 0).toFixed(2)}`,
+  pageWidth - 14,
+  finalY + 48,
+  { align: "right" }
+);
+
+doc.setFont("helvetica", "bold");
+doc.setFontSize(15);
+
+doc.text(
+  `FINAL TOTAL: EGP ${pricing.total.toFixed(2)}`,
+  pageWidth - 14,
+  totalLineY,
+  { align: "right" }
+);
       const pageCount = doc.internal.getNumberOfPages();
 
       for (let i = 1; i <= pageCount; i++) {
@@ -2125,7 +2304,7 @@ function Admin() {
           <b>{categories.length}</b>
         </button>
 
-        <button
+               <button
           className={`admin-side-link ${section === "flash-sale" ? "selected" : ""}`}
           onClick={() => {
             setSection("flash-sale");
@@ -2134,6 +2313,17 @@ function Admin() {
         >
           <span>⚡</span> Flash Sale
           <b>{activeFlashSaleCount}</b>
+        </button>
+
+        <button
+          className={`admin-side-link ${section === "shipping" ? "selected" : ""}`}
+          onClick={() => {
+            setSection("shipping");
+            setSearch("");
+          }}
+        >
+          <span>🚚</span> Shipping Zones
+          <b>{shippingZones.length}</b>
         </button>
 
         <div className="admin-sidebar-bottom">
@@ -2156,19 +2346,21 @@ function Admin() {
           <div>
             <span className="admin-breadcrumb">ALTMAX CLUB / ADMIN</span>
             <h1>
-              {section === "dashboard"
-                ? "Dashboard"
-                : section === "orders"
-                ? "Orders"
-                : section === "products"
-                ? "Products"
-                : section === "offers"
-                ? "Bundle Offers"
-                : section === "coupons"
-                ? "Coupons"
-                : section === "categories"
-                ? "Categories"
-                : "Flash Sale"}
+             {section === "dashboard"
+  ? "Dashboard"
+  : section === "orders"
+  ? "Orders"
+  : section === "products"
+  ? "Products"
+  : section === "offers"
+  ? "Bundle Offers"
+  : section === "coupons"
+  ? "Coupons"
+  : section === "categories"
+  ? "Categories"
+  : section === "shipping"
+  ? "Shipping Zones"
+  : "Flash Sale"}
             </h1>
           </div>
 
@@ -2590,10 +2782,12 @@ function Admin() {
               ) : (
                 <div className="admin-orders-list">
                   {filteredOrders.map((order) => {
-                    const items = orderItems.filter(
-                      (item) => item.order_id === order.id
-                    );
+                  const items = orderItems.filter(
+  (item) => String(item.order_id) === String(order.id)
+);
 
+console.log("ORDER ID:", order.id);
+console.log("MATCHED ITEMS:", items);
                     const pricing = getOrderPricing(order, items);
 
                     return (
@@ -3731,7 +3925,213 @@ function Admin() {
               )}
             </div>
           )}
+          {/* SHIPPING ZONES */}
 
+          {section === "shipping" && (
+            <div className="admin-section">
+              <div className="admin-section-heading">
+                <div>
+                  <h2>Shipping Zones</h2>
+                  <p>Manage governorates, areas and shipping fees.</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={startNewShippingZone}
+                >
+                  + ADD SHIPPING ZONE
+                </button>
+              </div>
+
+              {/* SHIPPING FORM */}
+
+              <form
+                className="admin-product-form"
+                onSubmit={saveShippingZone}
+              >
+                <h3>
+                  {editingShippingZone
+                    ? "EDIT SHIPPING ZONE"
+                    : "ADD NEW SHIPPING ZONE"}
+                </h3>
+
+                <div className="admin-form-grid">
+                  <div>
+                    <label>Governorate</label>
+                    <input
+                      type="text"
+                      value={shippingForm.governorate}
+                      onChange={(e) =>
+                        setShippingForm({
+                          ...shippingForm,
+                          governorate: e.target.value,
+                        })
+                      }
+                      placeholder="e.g. Cairo"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label>Area</label>
+                    <input
+                      type="text"
+                      value={shippingForm.area}
+                      onChange={(e) =>
+                        setShippingForm({
+                          ...shippingForm,
+                          area: e.target.value,
+                        })
+                      }
+                      placeholder="e.g. Nasr City"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label>Shipping Fee (EGP)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={shippingForm.shipping_fee}
+                      onChange={(e) =>
+                        setShippingForm({
+                          ...shippingForm,
+                          shipping_fee: e.target.value,
+                        })
+                      }
+                      placeholder="0"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <label className="admin-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={shippingForm.is_active}
+                    onChange={(e) =>
+                      setShippingForm({
+                        ...shippingForm,
+                        is_active: e.target.checked,
+                      })
+                    }
+                  />
+                  Active
+                </label>
+
+                <div className="admin-form-bottom">
+                  <button
+                    type="submit"
+                    disabled={shippingSaving}
+                  >
+                    {shippingSaving
+                      ? "SAVING..."
+                      : editingShippingZone
+                      ? "UPDATE ZONE"
+                      : "ADD ZONE"}
+                  </button>
+
+                  {editingShippingZone && (
+                    <button
+                      type="button"
+                      onClick={startNewShippingZone}
+                    >
+                      CANCEL
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {/* SHIPPING ZONES LIST */}
+
+              <div
+                className="admin-section-heading"
+                style={{ marginTop: "35px" }}
+              >
+                <div>
+                  <h2>ALL SHIPPING ZONES</h2>
+                  <p>
+                    {shippingZones.length} zones configured.
+                  </p>
+                </div>
+              </div>
+
+              {shippingLoading ? (
+                <div className="admin-empty">
+                  Loading shipping zones...
+                </div>
+              ) : shippingZones.length === 0 ? (
+                <div className="admin-empty">
+                  No shipping zones added yet.
+                </div>
+              ) : (
+                <div className="admin-table-wrapper">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Governorate</th>
+                        <th>Area</th>
+                        <th>Shipping Fee</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {shippingZones.map((zone) => (
+                        <tr key={zone.id}>
+                          <td>{zone.governorate}</td>
+                          <td>{zone.area}</td>
+                          <td>
+                            {Number(zone.shipping_fee).toFixed(2)} EGP
+                          </td>
+                          <td>
+                            <span>
+                              {zone.is_active ? "ACTIVE" : "INACTIVE"}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="admin-product-actions">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  editShippingZone(zone)
+                                }
+                              >
+                                EDIT
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  toggleShippingZone(zone)
+                                }
+                              >
+                                {zone.is_active
+                                  ? "DISABLE"
+                                  : "ACTIVATE"}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  deleteShippingZone(zone)
+                                }
+                              >
+                                DELETE
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
           <footer className="admin-footer">
             <span>ALTMAX CLUB</span>
             <span>WEAR THE DIFFERENCE.</span>
