@@ -73,6 +73,7 @@ function App() {
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
 
   const [bundleOffers, setBundleOffers] = useState([]);
+const [campaigns, setCampaigns] = useState([]);
 
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState("ALL");
@@ -179,6 +180,7 @@ function App() {
       : "YOUR CART IS CURRENTLY EMPTY.",
 
     subtotal: isArabic ? "المجموع قبل الخصم" : "SUBTOTAL",
+    campaignDiscount: isArabic ? "خصم الحملة" : "CAMPAIGN DISCOUNT",
     bundleDiscount: isArabic ? "خصم العروض" : "BUNDLE DISCOUNT",
     couponDiscount: isArabic ? "خصم الكوبون" : "COUPON DISCOUNT",
     total: isArabic ? "الإجمالي النهائي" : "TOTAL",
@@ -265,10 +267,11 @@ const [selectedShippingArea, setSelectedShippingArea] = useState("");
         setProductsError("");
 
         const [
-          productsResult,
-          offersResult,
-          categoriesResult,
-        ] = await Promise.all([
+  productsResult,
+  offersResult,
+  categoriesResult,
+  campaignsResult,
+] = await Promise.all([
           supabase
             .from("products")
             .select("*")
@@ -287,7 +290,11 @@ const [selectedShippingArea, setSelectedShippingArea] = useState("");
             .eq("is_active", true)
             .order("sort_order", { ascending: true })
             .order("id", { ascending: true }),
-        ]);
+       supabase
+  .from("sales_campaigns")
+  .select("*")
+  .eq("is_active", true)
+  .order("created_at", { ascending: false }), ]);
 
         if (productsResult.error) {
           throw productsResult.error;
@@ -312,6 +319,12 @@ const [selectedShippingArea, setSelectedShippingArea] = useState("");
         } else {
           setBundleOffers(offersResult.data || []);
         }
+        if (campaignsResult.error) {
+  console.error("Campaigns loading error:", campaignsResult.error);
+  setCampaigns([]);
+} else {
+  setCampaigns(campaignsResult.data || []);
+}
 
         const formattedProducts = (productsResult.data || []).map(
           (product) => {
@@ -663,6 +676,136 @@ setLoading(false);
       .toFixed(2)
   );
 
+  // SMART SHIPPING CALCULATIONS
+  const governorates = [
+    ...new Set(shippingZones.map((zone) => zone.governorate)),
+  ];
+
+  const availableShippingAreas = shippingZones.filter(
+    (zone) => zone.governorate === selectedGovernorate
+  );
+
+  const selectedShippingZone = shippingZones.find(
+    (zone) =>
+      zone.governorate === selectedGovernorate &&
+      zone.area === selectedShippingArea
+  );
+
+  const shippingFee = selectedShippingZone
+    ? Number(selectedShippingZone.shipping_fee || 0)
+    : 0;
+
+  // ACTIVE SALES CAMPAIGNS
+  const activeCampaigns = campaigns.filter((campaign) => {
+    const startsAt = campaign.start_at
+      ? new Date(campaign.start_at).getTime()
+      : 0;
+    const endsAt = campaign.end_at
+      ? new Date(campaign.end_at).getTime()
+      : Infinity;
+
+    return campaign.is_active && startsAt <= currentTime && endsAt >= currentTime;
+  });
+
+  // CALCULATE THE SAVING FOR EACH ELIGIBLE CAMPAIGN
+  const campaignCandidates = activeCampaigns
+    .map((campaign) => {
+      const eligibleItems = cart.filter((item) => {
+        if (campaign.target_type === "all") {
+          return true;
+        }
+
+        if (campaign.target_type === "category") {
+          return (
+            normalizeCategoryKey(item.category) ===
+            normalizeCategoryKey(campaign.target_value)
+          );
+        }
+
+        if (campaign.target_type === "product") {
+          return String(item.id) === String(campaign.target_value);
+        }
+
+        return false;
+      });
+
+      const eligibleSubtotal = Number(
+        eligibleItems
+          .reduce(
+            (sum, item) =>
+              sum +
+              getActiveSalePrice(item, currentTime) *
+                Number(item.quantity || 1),
+            0
+          )
+          .toFixed(2)
+      );
+
+      if (eligibleSubtotal <= 0) return null;
+
+      let campaignDiscountAmount = 0;
+      let campaignShippingDiscount = 0;
+
+      if (campaign.discount_type === "percentage") {
+        campaignDiscountAmount = Number(
+          Math.min(
+            eligibleSubtotal,
+            (eligibleSubtotal * Number(campaign.discount_value)) / 100
+          ).toFixed(2)
+        );
+      } else if (campaign.discount_type === "fixed") {
+        campaignDiscountAmount = Number(
+          Math.min(eligibleSubtotal, Number(campaign.discount_value)).toFixed(2)
+        );
+      } else if (campaign.discount_type === "free_shipping") {
+        campaignShippingDiscount = shippingFee;
+      }
+
+      return {
+        campaign,
+        campaignDiscountAmount,
+        campaignShippingDiscount,
+        totalSavings: Number(
+          (campaignDiscountAmount + campaignShippingDiscount).toFixed(2)
+        ),
+      };
+    })
+    .filter(Boolean);
+
+  // USE ONE CAMPAIGN ONLY: THE ONE WITH THE HIGHEST CUSTOMER SAVING
+  const selectedCampaign = campaignCandidates.reduce((best, candidate) => {
+    if (!best) return candidate;
+
+    if (candidate.totalSavings > best.totalSavings) return candidate;
+
+    if (candidate.totalSavings === best.totalSavings) {
+      const candidateDate = new Date(
+        candidate.campaign.created_at || 0
+      ).getTime();
+      const bestDate = new Date(best.campaign.created_at || 0).getTime();
+
+      if (candidateDate > bestDate) return candidate;
+    }
+
+    return best;
+  }, null);
+
+  const activeCampaign = selectedCampaign?.campaign || null;
+  const campaignDiscountAmount =
+    selectedCampaign?.campaignDiscountAmount || 0;
+  const campaignShippingDiscount =
+    selectedCampaign?.campaignShippingDiscount || 0;
+
+  const finalShippingFee = Number(
+    Math.max(0, shippingFee - campaignShippingDiscount).toFixed(2)
+  );
+
+  // APPLY SALES CAMPAIGN BEFORE BUNDLE AND COUPON DISCOUNTS
+  const totalAfterCampaign = Number(
+    Math.max(0, subtotal - campaignDiscountAmount).toFixed(2)
+  );
+
+  // BUNDLE DISCOUNT
   const applicableOffer = bundleOffers.find(
     (offer) => itemCount >= Number(offer.min_items)
   );
@@ -672,13 +815,14 @@ setLoading(false);
     : 0;
 
   const discountAmount = Number(
-    ((subtotal * discountPercent) / 100).toFixed(2)
+    ((totalAfterCampaign * discountPercent) / 100).toFixed(2)
   );
 
   const totalAfterBundle = Number(
-    (subtotal - discountAmount).toFixed(2)
+    (totalAfterCampaign - discountAmount).toFixed(2)
   );
 
+  // COUPON DISCOUNT
   const couponDiscountAmount = appliedCouponCode
     ? Number(
         (
@@ -689,31 +833,11 @@ setLoading(false);
     : 0;
 
   const total = Number(
-    Math.max(
-      0,
-      totalAfterBundle - couponDiscountAmount
-    ).toFixed(2)
+    Math.max(0, totalAfterBundle - couponDiscountAmount).toFixed(2)
   );
-// SMART SHIPPING CALCULATIONS
-const governorates = [
-  ...new Set(shippingZones.map((zone) => zone.governorate)),
-];
 
-const availableShippingAreas = shippingZones.filter(
-  (zone) => zone.governorate === selectedGovernorate
-);
-
-const selectedShippingZone = shippingZones.find(
-  (zone) =>
-    zone.governorate === selectedGovernorate &&
-    zone.area === selectedShippingArea
-);
-
-const shippingFee = selectedShippingZone
-  ? Number(selectedShippingZone.shipping_fee || 0)
-  : 0;
-
-const grandTotal = Number((total + shippingFee).toFixed(2));
+  // FINAL TOTAL INCLUDING CAMPAIGN SHIPPING DISCOUNT
+  const grandTotal = Number((total + finalShippingFee).toFixed(2));
   async function applyCoupon() {
     const code = couponInput.trim().toUpperCase();
 
@@ -1302,7 +1426,21 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
                             ).toLocaleString("en-EG")}
                           </div>
                         )}
+{Number(order.campaign_discount_amount) > 0 && (
+  <div className="account-order-discount">
+    {t.campaignDiscount}
+    {order.campaign_name ? ` (${order.campaign_name})` : ""}
+    : - EGP{" "}
+    {Number(order.campaign_discount_amount).toLocaleString("en-EG")}
+  </div>
+)}
 
+{Number(order.campaign_shipping_discount) > 0 && (
+  <div className="account-order-discount">
+    {isArabic ? "خصم الشحن" : "SHIPPING DISCOUNT"}: - EGP{" "}
+    {Number(order.campaign_shipping_discount).toLocaleString("en-EG")}
+  </div>
+)}
                         {Number(order.coupon_discount_amount) > 0 && (
                           <div className="account-order-discount">
                             {t.couponDiscount}
@@ -1539,7 +1677,76 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
             </button>
           </section>
         )}
+{/* SALES CAMPAIGNS */}
+{campaigns.filter((campaign) => {
+  const now = new Date();
+  const startsAt = campaign.start_at
+    ? new Date(campaign.start_at)
+    : null;
+  const endsAt = campaign.end_at
+    ? new Date(campaign.end_at)
+    : null;
 
+  return (
+    campaign.is_active &&
+    (!startsAt || startsAt <= now) &&
+    (!endsAt || endsAt >= now)
+  );
+}).length > 0 && (
+  <section className="store-campaigns">
+    <div className="section-heading">
+      <p>{isArabic ? "عروض ALTMAX الحصرية" : "EXCLUSIVE ALTMAX OFFERS"}</p>
+      <h2>{isArabic ? "حملاتنا الحالية" : "CURRENT CAMPAIGNS"}</h2>
+    </div>
+
+    <div className="store-campaigns-grid">
+      {campaigns
+        .filter((campaign) => {
+          const now = new Date();
+          const startsAt = campaign.start_at
+            ? new Date(campaign.start_at)
+            : null;
+          const endsAt = campaign.end_at
+            ? new Date(campaign.end_at)
+            : null;
+
+          return (
+            campaign.is_active &&
+            (!startsAt || startsAt <= now) &&
+            (!endsAt || endsAt >= now)
+          );
+        })
+        .map((campaign) => (
+          <div className="store-campaign-card" key={campaign.id}>
+            {campaign.banner_url && (
+              <img
+                src={campaign.banner_url}
+                alt={campaign.name}
+              />
+            )}
+
+            <div className="store-campaign-content">
+              <h3>{campaign.name}</h3>
+
+              {campaign.description && (
+                <p>{campaign.description}</p>
+              )}
+
+              <span>
+                {campaign.discount_type === "percentage"
+                  ? `${campaign.discount_value}% OFF`
+                  : campaign.discount_type === "fixed"
+                    ? `${campaign.discount_value} EGP OFF`
+                    : isArabic
+                      ? "شحن مجاني"
+                      : "FREE SHIPPING"}
+              </span>
+            </div>
+          </div>
+        ))}
+    </div>
+  </section>
+)}
         {/* PRODUCTS */}
         <section className="products-section" id="shop">
           <div className="section-heading">
@@ -1820,6 +2027,24 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
                   {t.subtotal}: EGP {subtotal.toLocaleString("en-EG")}
                 </h3>
 
+                {activeCampaign && campaignDiscountAmount > 0 && (
+                  <p>
+                    {t.campaignDiscount} ({activeCampaign.name}): - EGP{" "}
+                    {campaignDiscountAmount.toLocaleString("en-EG")}
+                  </p>
+                )}
+
+                {activeCampaign?.discount_type === "free_shipping" && (
+                  <p>
+                    {isArabic ? "حملة شحن مجاني" : "FREE SHIPPING CAMPAIGN"}
+                    {campaignShippingDiscount > 0
+                      ? `: - EGP ${campaignShippingDiscount.toLocaleString("en-EG")}`
+                      : isArabic
+                        ? " — سيتم تطبيقها بعد اختيار منطقة الشحن"
+                        : " — applied after selecting your shipping area"}
+                  </p>
+                )}
+
                 {discountPercent > 0 && (
                   <p>
                     {t.bundleDiscount} ({discountPercent}%): - EGP{" "}
@@ -2087,6 +2312,13 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
                   {t.subtotal}: EGP {subtotal.toLocaleString("en-EG")}
                 </p>
 
+                {activeCampaign && campaignDiscountAmount > 0 && (
+                  <p>
+                    {t.campaignDiscount} ({activeCampaign.name}): - EGP{" "}
+                    {campaignDiscountAmount.toLocaleString("en-EG")}
+                  </p>
+                )}
+
                 {discountPercent > 0 && (
                   <p>
                     {t.bundleDiscount} ({discountPercent}%): - EGP{" "}
@@ -2101,16 +2333,28 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
                   </p>
                 )}
 
-                <h2>
+                <div className="checkout-shipping-summary">
                   <p>
   {isArabic ? "تكلفة الشحن" : "Shipping Fee"}: EGP{" "}
   {shippingFee.toLocaleString("en-EG")}
 </p>
 
+{campaignShippingDiscount > 0 && (
+  <p>
+    {isArabic ? "خصم شحن الحملة" : "CAMPAIGN SHIPPING DISCOUNT"}: - EGP{" "}
+    {campaignShippingDiscount.toLocaleString("en-EG")}
+  </p>
+)}
+
+<p>
+  {isArabic ? "الشحن بعد الخصم" : "SHIPPING AFTER DISCOUNT"}: EGP{" "}
+  {finalShippingFee.toLocaleString("en-EG")}
+</p>
+
 <h2>
   {t.total}: EGP {grandTotal.toLocaleString("en-EG")}
 </h2>
-                </h2>
+                </div>
               </div>
 
               <button

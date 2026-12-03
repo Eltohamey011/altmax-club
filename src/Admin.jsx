@@ -151,6 +151,13 @@ function Admin() {
       supabase.removeChannel(channel);
     };
   }, [isAdmin]);
+  // LOAD SALES CAMPAIGNS
+
+useEffect(() => {
+  if (!isAdmin) return;
+
+  loadCampaigns();
+}, [isAdmin]);
 // SHIPPING ZONES
 
 const [shippingZones, setShippingZones] = useState([]);
@@ -162,6 +169,25 @@ const [shippingForm, setShippingForm] = useState({
   governorate: "",
   area: "",
   shipping_fee: 0,
+  is_active: true,
+});
+// SALES CAMPAIGNS
+
+const [campaigns, setCampaigns] = useState([]);
+const [campaignsLoading, setCampaignsLoading] = useState(false);
+const [campaignsSaving, setCampaignsSaving] = useState(false);
+const [editingCampaign, setEditingCampaign] = useState(null);
+const [campaignBannerUploading, setCampaignBannerUploading] = useState(false);
+const [campaignForm, setCampaignForm] = useState({
+  name: "",
+  description: "",
+  banner_url: "",
+  discount_type: "percentage",
+  discount_value: 0,
+  target_type: "all",
+  target_value: "",
+  start_at: "",
+  end_at: "",
   is_active: true,
 });
   // AUTHENTICATION
@@ -506,6 +532,231 @@ async function deleteShippingZone(zone) {
   }
 
   await loadShippingZones();
+}
+// LOAD SALES CAMPAIGNS
+
+async function loadCampaigns() {
+  setCampaignsLoading(true);
+
+  const { data, error } = await supabase
+    .from("sales_campaigns")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    console.error("Sales campaigns error:", error);
+    setError("Failed to load sales campaigns.");
+    setCampaigns([]);
+  } else {
+    setCampaigns(data || []);
+  }
+
+  setCampaignsLoading(false);
+}
+// SALES CAMPAIGNS MANAGEMENT
+
+function startNewCampaign() {
+  setEditingCampaign(null);
+
+  setCampaignForm({
+    name: "",
+    description: "",
+    banner_url: "",
+    discount_type: "percentage",
+    discount_value: 0,
+    target_type: "all",
+    target_value: "",
+    start_at: "",
+    end_at: "",
+    is_active: true,
+  });
+}
+
+function editCampaign(campaign) {
+  setEditingCampaign(campaign);
+
+  setCampaignForm({
+    name: campaign.name || "",
+    description: campaign.description || "",
+    banner_url: campaign.banner_url || "",
+    discount_type: campaign.discount_type || "percentage",
+    discount_value: campaign.discount_value ?? 0,
+    target_type: campaign.target_type || "all",
+    target_value: campaign.target_value || "",
+    start_at: campaign.start_at
+      ? new Date(campaign.start_at).toISOString().slice(0, 16)
+      : "",
+    end_at: campaign.end_at
+      ? new Date(campaign.end_at).toISOString().slice(0, 16)
+      : "",
+    is_active: campaign.is_active,
+  });
+}
+// UPLOAD CAMPAIGN BANNER
+
+async function uploadCampaignBanner(file) {
+  if (!file) return;
+
+  if (!file.type.startsWith("image/")) {
+    setError("Please select a valid image.");
+    return;
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    setError("Image size must be less than 5MB.");
+    return;
+  }
+
+  setCampaignBannerUploading(true);
+  setError("");
+
+  try {
+    const fileExt = file.name.split(".").pop();
+    const fileName = `campaigns/${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2)}.${fileExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("product-images")
+      .upload(fileName, file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+
+    if (uploadError) throw uploadError;
+
+    const { data } = supabase.storage
+      .from("product-images")
+      .getPublicUrl(fileName);
+
+    setCampaignForm((prev) => ({
+      ...prev,
+      banner_url: data.publicUrl,
+    }));
+
+  } catch (error) {
+    console.error("Campaign banner upload error:", error);
+    setError(error.message || "Failed to upload campaign banner.");
+  } finally {
+    setCampaignBannerUploading(false);
+  }
+}
+// SAVE SALES CAMPAIGN
+
+async function saveCampaign(e) {
+  e.preventDefault();
+
+  const name = campaignForm.name.trim();
+  const discountValue = Number(campaignForm.discount_value);
+
+  if (!name) {
+    setError("Please enter campaign name.");
+    return;
+  }
+
+  if (!campaignForm.start_at || !campaignForm.end_at) {
+    setError("Please select campaign start and end dates.");
+    return;
+  }
+
+  if (new Date(campaignForm.end_at) <= new Date(campaignForm.start_at)) {
+    setError("Campaign end date must be after start date.");
+    return;
+  }
+
+  if (!Number.isFinite(discountValue) || discountValue < 0) {
+    setError("Please enter a valid discount value.");
+    return;
+  }
+
+  if (campaignForm.discount_type === "percentage" && discountValue > 100) {
+    setError("Percentage discount cannot exceed 100%.");
+    return;
+  }
+
+  if (campaignForm.target_type !== "all" && !campaignForm.target_value.trim()) {
+    setError("Please enter the campaign target.");
+    return;
+  }
+
+  setCampaignsSaving(true);
+  setError("");
+
+  const campaignData = {
+    name,
+    description: campaignForm.description.trim(),
+    banner_url: campaignForm.banner_url.trim() || null,
+    discount_type: campaignForm.discount_type,
+    discount_value: discountValue,
+    target_type: campaignForm.target_type,
+    target_value:
+      campaignForm.target_type === "all"
+        ? null
+        : campaignForm.target_value.trim(),
+    start_at: new Date(campaignForm.start_at).toISOString(),
+    end_at: new Date(campaignForm.end_at).toISOString(),
+    is_active: campaignForm.is_active,
+  };
+
+  let result;
+
+  if (editingCampaign) {
+    result = await supabase
+      .from("sales_campaigns")
+      .update(campaignData)
+      .eq("id", editingCampaign.id);
+  } else {
+    result = await supabase
+      .from("sales_campaigns")
+      .insert([campaignData]);
+  }
+
+  if (result.error) {
+    console.error("Save campaign error:", result.error);
+    setError(result.error.message);
+  } else {
+    startNewCampaign();
+    await loadCampaigns();
+  }
+
+  setCampaignsSaving(false);
+}
+// TOGGLE CAMPAIGN STATUS
+
+async function toggleCampaign(campaign) {
+  const { error } = await supabase
+    .from("sales_campaigns")
+    .update({ is_active: !campaign.is_active })
+    .eq("id", campaign.id);
+
+  if (error) {
+    setError(error.message);
+    return;
+  }
+
+  await loadCampaigns();
+}
+
+// DELETE CAMPAIGN
+
+async function deleteCampaign(campaign) {
+  const confirmed = window.confirm(
+    `Are you sure you want to delete "${campaign.name}"?`
+  );
+
+  if (!confirmed) return;
+
+  const { error } = await supabase
+    .from("sales_campaigns")
+    .delete()
+    .eq("id", campaign.id);
+
+  if (error) {
+    setError(error.message);
+    return;
+  }
+
+  await loadCampaigns();
 }
   // BUNDLE OFFERS
 
@@ -888,9 +1139,9 @@ async function deleteShippingZone(zone) {
       maximumFractionDigits: 2,
     })}`;
 
-  // ORDER PRICING
+ // ORDER PRICING
 
-  function getOrderPricing(order, items) {
+function getOrderPricing(order, items) {
   const calculatedSubtotal = items.reduce(
     (sum, item) =>
       sum + Number(item.price) * Number(item.quantity),
@@ -932,6 +1183,16 @@ async function deleteShippingZone(zone) {
       ? Number(order.flash_sale_discount)
       : calculatedFlashSaleDiscount;
 
+  const campaignDiscount = Number(
+    order.campaign_discount_amount || 0
+  );
+
+  const campaignShippingDiscount = Number(
+    order.campaign_shipping_discount || 0
+  );
+
+  const campaignName = order.campaign_name || "";
+
   const total = Number(order.total) || 0;
 
   const discountAmount =
@@ -952,6 +1213,9 @@ async function deleteShippingZone(zone) {
     originalSubtotal,
     subtotal,
     flashSaleDiscount,
+    campaignDiscount,
+    campaignShippingDiscount,
+    campaignName,
     discountPercent,
     discountAmount,
     total,
@@ -1239,6 +1503,22 @@ async function deleteShippingZone(zone) {
             <span>Subtotal After Flash Sale</span>
             <strong>EGP ${pricing.subtotal.toFixed(2)}</strong>
           </div>
+          ${
+  pricing.campaignDiscount > 0
+    ? `<div class="price-row discount-row">
+        <span>Campaign Discount${pricing.campaignName ? " (" + escapeHTML(pricing.campaignName) + ")" : ""}</span>
+        <strong>- EGP ${pricing.campaignDiscount.toFixed(2)}</strong>
+      </div>`
+    : ""
+}
+${
+  pricing.campaignShippingDiscount > 0
+    ? `<div class="price-row discount-row">
+        <span>Campaign Free Shipping</span>
+        <strong>- EGP ${pricing.campaignShippingDiscount.toFixed(2)}</strong>
+      </div>`
+    : ""
+}
           <div class="price-row discount-row">
             <span>Bundle Discount (${pricing.discountPercent.toFixed(2)}%)</span>
             <strong>- EGP ${pricing.discountAmount.toFixed(2)}</strong>
@@ -1273,303 +1553,324 @@ async function deleteShippingZone(zone) {
     printWindow.document.close();
   }
 
-  // DOWNLOAD PDF
+ // DOWNLOAD PDF
 
-  async function downloadInvoice(order, items) {
-    try {
-      const doc = new jsPDF({
-                orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-      });
+async function downloadInvoice(order, items) {
+  try {
+    const doc = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4",
+    });
 
-      const fontResponse = await fetch("/fonts/NotoSansArabic-Regular.ttf");
+    const fontResponse = await fetch("/fonts/NotoSansArabic-Regular.ttf");
 
-      if (!fontResponse.ok) {
-        throw new Error("Arabic font could not be loaded.");
+    if (!fontResponse.ok) {
+      throw new Error("Arabic font could not be loaded.");
+    }
+
+    const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
+
+    let fontBinary = "";
+
+    for (let i = 0; i < fontBytes.length; i++) {
+      fontBinary += String.fromCharCode(fontBytes[i]);
+    }
+
+    doc.addFileToVFS(
+      "NotoSansArabic-Regular.ttf",
+      btoa(fontBinary)
+    );
+
+    doc.addFont(
+      "NotoSansArabic-Regular.ttf",
+      "NotoSansArabic",
+      "normal"
+    );
+
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const orderNumber = String(order.id).slice(0, 8).toUpperCase();
+    const pricing = getOrderPricing(order, items);
+
+    const arabicText = (value) => {
+      const text = String(value ?? "—");
+
+      if (typeof doc.processArabic === "function") {
+        return doc.processArabic(text);
       }
 
-      const fontBytes = new Uint8Array(await fontResponse.arrayBuffer());
+      return text;
+    };
 
-      let fontBinary = "";
+    // HEADER
 
-      for (let i = 0; i < fontBytes.length; i++) {
-        fontBinary += String.fromCharCode(fontBytes[i]);
-      }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(25);
+    doc.text("ALTMAX CLUB", 14, 22);
 
-      doc.addFileToVFS(
-        "NotoSansArabic-Regular.ttf",
-        btoa(fontBinary)
-      );
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "normal");
+    doc.text("WEAR THE DIFFERENCE.", 14, 29);
 
-      doc.addFont(
-        "NotoSansArabic-Regular.ttf",
-        "NotoSansArabic",
-        "normal"
-      );
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(20);
+    doc.text("INVOICE", pageWidth - 14, 22, { align: "right" });
 
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const orderNumber = String(order.id).slice(0, 8).toUpperCase();
-      const pricing = getOrderPricing(order, items);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
 
-      const arabicText = (value) => {
-        const text = String(value ?? "—");
+    doc.text(`ORDER #${orderNumber}`, pageWidth - 14, 29, {
+      align: "right",
+    });
 
-        if (typeof doc.processArabic === "function") {
-          return doc.processArabic(text);
-        }
+    doc.text(
+      `Date: ${formatDate(order.created_at)}`,
+      pageWidth - 14,
+      35,
+      { align: "right" }
+    );
 
-        return text;
-      };
+    doc.setLineWidth(0.7);
+    doc.line(14, 42, pageWidth - 14, 42);
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(25);
-      doc.text("ALTMAX CLUB", 14, 22);
+    // CUSTOMER DETAILS
 
-      doc.setFontSize(9);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("CUSTOMER DETAILS", 14, 53);
+    doc.text("DELIVERY DETAILS", 110, 53);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+
+    doc.text("Name:", 14, 61);
+    doc.text(`Phone: ${String(order.phone || "—")}`, 14, 75);
+    doc.text(`Email: ${String(order.email || "—")}`, 14, 82);
+
+    doc.setFont("NotoSansArabic", "normal");
+    doc.setFontSize(10);
+
+    doc.text(arabicText(order.customer_name || "—"), 99, 61, {
+      align: "right",
+      maxWidth: 85,
+    });
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+
+    doc.text("Address:", 110, 61);
+    doc.text("City:", 110, 75);
+    doc.text("Country:", 110, 89);
+
+    doc.setFont("NotoSansArabic", "normal");
+    doc.setFontSize(10);
+
+    doc.text(arabicText(order.address || "—"), pageWidth - 14, 61, {
+      align: "right",
+      maxWidth: 85,
+    });
+
+    doc.text(arabicText(order.city || "—"), pageWidth - 14, 75, {
+      align: "right",
+      maxWidth: 85,
+    });
+
+    doc.text(arabicText(order.country || "—"), pageWidth - 14, 89, {
+      align: "right",
+      maxWidth: 85,
+    });
+
+    // ORDER ITEMS
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("ORDER ITEMS", 14, 105);
+
+    const tableRows = items.map((item) => [
+      String(item.product_name || "—"),
+      String(item.size || "—"),
+      String(item.color || "—"),
+      String(item.quantity || 0),
+      `EGP ${Number(item.price).toLocaleString("en-EG")}`,
+      `EGP ${(Number(item.price) * Number(item.quantity)).toLocaleString("en-EG")}`,
+    ]);
+
+    autoTable(doc, {
+      startY: 111,
+      head: [[
+        "PRODUCT",
+        "SIZE",
+        "COLOR",
+        "QTY",
+        "PRICE",
+        "SUBTOTAL",
+      ]],
+      body: tableRows.length
+        ? tableRows
+        : [["No items", "—", "—", "—", "—", "—"]],
+      theme: "grid",
+      styles: {
+        font: "helvetica",
+        fontSize: 8,
+        cellPadding: 3,
+        overflow: "linebreak",
+      },
+      headStyles: {
+        fillColor: [17, 17, 17],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
+      columnStyles: {
+        0: { cellWidth: 48 },
+        1: { cellWidth: 20 },
+        2: { cellWidth: 25 },
+        3: { cellWidth: 15 },
+        4: { cellWidth: 32 },
+        5: { cellWidth: 35 },
+      },
+      margin: { left: 14, right: 14 },
+    });
+
+    let finalY = doc.lastAutoTable.finalY + 15;
+
+    if (finalY > 190) {
+      doc.addPage();
+      finalY = 25;
+    }
+
+    // PAYMENT INFORMATION
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("PAYMENT INFORMATION", 14, finalY);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+
+    doc.text(
+      `Method: ${String(order.payment_method || "—")}`,
+      14,
+      finalY + 8
+    );
+
+    doc.text(
+      `Payment Status: ${String(order.payment_status || "pending")}`,
+      14,
+      finalY + 15
+    );
+
+    doc.text(
+      `Order Status: ${String(order.status || "pending")}`,
+      14,
+      finalY + 22
+    );
+
+    // PRICE SUMMARY
+
+    let summaryY = finalY + 8;
+
+    const addSummaryLine = (label, color = [0, 0, 0]) => {
+      doc.setTextColor(...color);
       doc.setFont("helvetica", "normal");
-      doc.text("WEAR THE DIFFERENCE.", 14, 29);
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(20);
-      doc.text("INVOICE", pageWidth - 14, 22, { align: "right" });
-
-      doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
-      doc.text(`ORDER #${orderNumber}`, pageWidth - 14, 29, {
+
+      doc.text(label, pageWidth - 14, summaryY, {
         align: "right",
       });
+
+      summaryY += 8;
+    };
+
+    addSummaryLine(
+      `Original Subtotal: EGP ${pricing.originalSubtotal.toFixed(2)}`
+    );
+
+    if (pricing.flashSaleDiscount > 0) {
+      addSummaryLine(
+        `Flash Sale Savings: - EGP ${pricing.flashSaleDiscount.toFixed(2)}`,
+        [220, 38, 38]
+      );
+    }
+
+    addSummaryLine(
+      `Subtotal After Flash Sale: EGP ${pricing.subtotal.toFixed(2)}`
+    );
+
+    if (pricing.campaignDiscount > 0) {
+      const campaignLabel = pricing.campaignName
+        ? `Campaign (${pricing.campaignName})`
+        : "Campaign Discount";
+
+      addSummaryLine(
+        `${campaignLabel}: - EGP ${pricing.campaignDiscount.toFixed(2)}`,
+        [22, 128, 60]
+      );
+    }
+
+    if (pricing.campaignShippingDiscount > 0) {
+      addSummaryLine(
+        `Campaign Free Shipping: - EGP ${pricing.campaignShippingDiscount.toFixed(2)}`,
+        [22, 128, 60]
+      );
+    }
+
+    addSummaryLine(
+      `Bundle Discount (${pricing.discountPercent.toFixed(2)}%): - EGP ${pricing.discountAmount.toFixed(2)}`,
+      [22, 128, 60]
+    );
+
+    if (Number(order.coupon_discount_amount) > 0) {
+      addSummaryLine(
+        `Coupon (${String(order.coupon_code || "")}): - EGP ${Number(order.coupon_discount_amount).toFixed(2)}`,
+        [22, 128, 60]
+      );
+    }
+
+    addSummaryLine(
+      `Shipping Fee: EGP ${Number(order.shipping_fee || 0).toFixed(2)}`
+    );
+
+    // FINAL TOTAL
+
+    doc.setTextColor(0, 0, 0);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(15);
+
+    doc.text(
+      `FINAL TOTAL: EGP ${pricing.total.toFixed(2)}`,
+      pageWidth - 14,
+      summaryY + 4,
+      { align: "right" }
+    );
+
+    // FOOTER
+
+    const pageCount = doc.internal.getNumberOfPages();
+
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
 
       doc.text(
-        `Date: ${formatDate(order.created_at)}`,
-        pageWidth - 14,
-        35,
-        { align: "right" }
+        "ALTMAX CLUB - NOT MADE TO BLEND IN.",
+        pageWidth / 2,
+        285,
+        { align: "center" }
       );
 
-      doc.setLineWidth(0.7);
-      doc.line(14, 42, pageWidth - 14, 42);
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text("CUSTOMER DETAILS", 14, 53);
-      doc.text("DELIVERY DETAILS", 110, 53);
-
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.text("Name:", 14, 61);
-      doc.text(`Phone: ${String(order.phone || "—")}`, 14, 75);
-      doc.text(`Email: ${String(order.email || "—")}`, 14, 82);
-
-      doc.setFont("NotoSansArabic", "normal");
-      doc.setFontSize(10);
-      doc.text(arabicText(order.customer_name || "—"), 99, 61, {
+      doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, 285, {
         align: "right",
-        maxWidth: 85,
       });
-
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.text("Address:", 110, 61);
-      doc.text("City:", 110, 75);
-      doc.text("Country:", 110, 89);
-
-      doc.setFont("NotoSansArabic", "normal");
-      doc.setFontSize(10);
-
-      doc.text(arabicText(order.address || "—"), pageWidth - 14, 61, {
-        align: "right",
-        maxWidth: 85,
-      });
-
-      doc.text(arabicText(order.city || "—"), pageWidth - 14, 75, {
-        align: "right",
-        maxWidth: 85,
-      });
-
-      doc.text(arabicText(order.country || "—"), pageWidth - 14, 89, {
-        align: "right",
-        maxWidth: 85,
-      });
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text("ORDER ITEMS", 14, 105);
-
-      const tableRows = items.map((item) => [
-        String(item.product_name || "—"),
-        String(item.size || "—"),
-        String(item.color || "—"),
-        String(item.quantity || 0),
-        `EGP ${Number(item.price).toLocaleString("en-EG")}`,
-        `EGP ${(Number(item.price) * Number(item.quantity)).toLocaleString("en-EG")}`,
-      ]);
-
-      autoTable(doc, {
-        startY: 111,
-        head: [[
-          "PRODUCT",
-          "SIZE",
-          "COLOR",
-          "QTY",
-          "PRICE",
-          "SUBTOTAL",
-        ]],
-        body: tableRows.length
-          ? tableRows
-          : [["No items", "—", "—", "—", "—", "—"]],
-        theme: "grid",
-        styles: {
-          font: "helvetica",
-          fontSize: 8,
-          cellPadding: 3,
-          overflow: "linebreak",
-        },
-        headStyles: {
-          fillColor: [17, 17, 17],
-          textColor: [255, 255, 255],
-          fontStyle: "bold",
-        },
-        columnStyles: {
-          0: { cellWidth: 48 },
-          1: { cellWidth: 20 },
-          2: { cellWidth: 25 },
-          3: { cellWidth: 15 },
-          4: { cellWidth: 32 },
-          5: { cellWidth: 35 },
-        },
-        margin: { left: 14, right: 14 },
-      });
-
-      let finalY = doc.lastAutoTable.finalY + 15;
-
-if (finalY > 215) {
-  doc.addPage();
-  finalY = 25;
-}
-
-doc.setFont("helvetica", "bold");
-doc.setFontSize(11);
-doc.text("PAYMENT INFORMATION", 14, finalY);
-
-doc.setFont("helvetica", "normal");
-doc.setFontSize(9);
-
-doc.text(
-  `Method: ${String(order.payment_method || "—")}`,
-  14,
-  finalY + 8
-);
-
-doc.text(
-  `Payment Status: ${String(order.payment_status || "pending")}`,
-  14,
-  finalY + 15
-);
-
-doc.text(
-  `Order Status: ${String(order.status || "pending")}`,
-  14,
-  finalY + 22
-);
-
-doc.setFont("helvetica", "normal");
-doc.setFontSize(10);
-doc.setTextColor(0, 0, 0);
-
-doc.text(
-  `Original Subtotal: EGP ${pricing.originalSubtotal.toFixed(2)}`,
-  pageWidth - 14,
-  finalY + 8,
-  { align: "right" }
-);
-
-if (pricing.flashSaleDiscount > 0) {
-  doc.setTextColor(220, 38, 38);
-  doc.text(
-    `Flash Sale Savings: - EGP ${pricing.flashSaleDiscount.toFixed(2)}`,
-    pageWidth - 14,
-    finalY + 16,
-    { align: "right" }
-  );
-}
-
-doc.setTextColor(0, 0, 0);
-
-doc.text(
-  `Subtotal After Flash Sale: EGP ${pricing.subtotal.toFixed(2)}`,
-  pageWidth - 14,
-  finalY + 24,
-  { align: "right" }
-);
-
-doc.setTextColor(22, 128, 60);
-
-doc.text(
-  `Bundle Discount (${pricing.discountPercent.toFixed(2)}%): - EGP ${pricing.discountAmount.toFixed(2)}`,
-  pageWidth - 14,
-  finalY + 32,
-  { align: "right" }
-);
-
-let totalLineY = finalY + 60;
-
-if (Number(order.coupon_discount_amount) > 0) {
-  doc.text(
-    `Coupon (${String(order.coupon_code || "")}): - EGP ${Number(order.coupon_discount_amount).toFixed(2)}`,
-    pageWidth - 14,
-    finalY + 40,
-    { align: "right" }
-  );
-}
-
-doc.setTextColor(0, 0, 0);
-
-doc.setFont("helvetica", "normal");
-doc.setFontSize(10);
-
-doc.text(
-  `Shipping Fee: EGP ${Number(order.shipping_fee || 0).toFixed(2)}`,
-  pageWidth - 14,
-  finalY + 48,
-  { align: "right" }
-);
-
-doc.setFont("helvetica", "bold");
-doc.setFontSize(15);
-
-doc.text(
-  `FINAL TOTAL: EGP ${pricing.total.toFixed(2)}`,
-  pageWidth - 14,
-  totalLineY,
-  { align: "right" }
-);
-      const pageCount = doc.internal.getNumberOfPages();
-
-      for (let i = 1; i <= pageCount; i++) {
-        doc.setPage(i);
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(8);
-
-        doc.text(
-          "ALTMAX CLUB - NOT MADE TO BLEND IN.",
-          pageWidth / 2,
-          285,
-          { align: "center" }
-        );
-
-        doc.text(`Page ${i} of ${pageCount}`, pageWidth - 14, 285, {
-          align: "right",
-        });
-      }
-
-      doc.save(`ALTMAX-INVOICE-${orderNumber}.pdf`);
-    } catch (error) {
-      console.error(error);
-      alert("Unable to generate PDF invoice. Please try again.");
     }
-  }
 
+    doc.save(`ALTMAX-INVOICE-${orderNumber}.pdf`);
+
+  } catch (error) {
+    console.error(error);
+    alert("Unable to generate PDF invoice. Please try again.");
+  }
+}
   // ORDER STATUS AND STOCK
 
   async function updateOrderStatus(id, status) {
@@ -2292,7 +2593,15 @@ doc.text(
           <span>％</span> Coupons
           <b>{coupons.length}</b>
         </button>
-
+<button
+  className={`admin-side-link ${section === "campaigns" ? "selected" : ""}`}
+  onClick={() => {
+    setSection("campaigns");
+    setSearch("");
+  }}
+>
+  <span>⚡</span> Campaigns
+</button>
         <button
           className={`admin-side-link ${section === "categories" ? "selected" : ""}`}
           onClick={() => {
@@ -2346,21 +2655,23 @@ doc.text(
           <div>
             <span className="admin-breadcrumb">ALTMAX CLUB / ADMIN</span>
             <h1>
-             {section === "dashboard"
-  ? "Dashboard"
-  : section === "orders"
-  ? "Orders"
-  : section === "products"
-  ? "Products"
-  : section === "offers"
-  ? "Bundle Offers"
-  : section === "coupons"
-  ? "Coupons"
-  : section === "categories"
-  ? "Categories"
-  : section === "shipping"
-  ? "Shipping Zones"
-  : "Flash Sale"}
+           {section === "dashboard"
+? "Dashboard"
+: section === "orders"
+? "Orders"
+: section === "products"
+? "Products"
+: section === "offers"
+? "Bundle Offers"
+: section === "coupons"
+? "Coupons"
+: section === "campaigns"
+? "Campaigns"
+: section === "categories"
+? "Categories"
+: section === "shipping"
+? "Shipping Zones"
+: "Flash Sale"}
             </h1>
           </div>
 
@@ -2888,7 +3199,22 @@ console.log("MATCHED ITEMS:", items);
                             <span>Subtotal After Flash Sale</span>
                             <strong>{formatMoney(pricing.subtotal)}</strong>
                           </div>
+{pricing.campaignDiscount > 0 && (
+  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px", color: "#16803c" }}>
+    <span>
+      Campaign Discount
+      {pricing.campaignName ? ` (${pricing.campaignName})` : ""}
+    </span>
+    <strong>- {formatMoney(pricing.campaignDiscount)}</strong>
+  </div>
+)}
 
+{pricing.campaignShippingDiscount > 0 && (
+  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px", color: "#16803c" }}>
+    <span>Campaign Free Shipping</span>
+    <strong>- {formatMoney(pricing.campaignShippingDiscount)}</strong>
+  </div>
+)}
                           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "10px", color: "#16803c" }}>
                             <span>Bundle Discount ({pricing.discountPercent.toFixed(2)}%)</span>
                             <strong>- {formatMoney(pricing.discountAmount)}</strong>
@@ -3925,7 +4251,564 @@ console.log("MATCHED ITEMS:", items);
               )}
             </div>
           )}
-          {/* SHIPPING ZONES */}
+         {/* SALES CAMPAIGNS */}
+
+{section === "campaigns" && (
+  <div className="admin-section campaigns-page">
+
+    {/* HEADER */}
+
+    <div className="campaigns-header">
+      <div className="campaigns-header-content">
+        <span className="campaigns-eyebrow">ALTMAX CLUB / MARKETING</span>
+        <h2>Sales Campaigns</h2>
+        <p>
+          Create exclusive offers, manage discounts and boost your store sales.
+        </p>
+      </div>
+
+      <div className="campaigns-header-stats">
+        <div className="campaigns-stat">
+          <span className="campaigns-stat-number">
+            {campaigns.length}
+          </span>
+          <span className="campaigns-stat-label">TOTAL CAMPAIGNS</span>
+        </div>
+
+        <div className="campaigns-stat">
+          <span className="campaigns-stat-number">
+            {campaigns.filter((campaign) => campaign.is_active).length}
+          </span>
+          <span className="campaigns-stat-label">ACTIVE CAMPAIGNS</span>
+        </div>
+      </div>
+    </div>
+
+    {/* CAMPAIGN FORM */}
+
+    <div className="campaign-form-panel">
+
+      <div className="campaign-panel-heading">
+        <div>
+          <span className="campaigns-eyebrow">
+            CAMPAIGN CONFIGURATION
+          </span>
+
+          <h3>
+            {editingCampaign ? "Edit Campaign" : "Create New Campaign"}
+          </h3>
+
+          <p>
+            Configure your promotion details and choose who can benefit from it.
+          </p>
+        </div>
+
+        <div className="campaign-form-icon">
+          {editingCampaign ? "✎" : "+"}
+        </div>
+      </div>
+
+      <form onSubmit={saveCampaign}>
+
+        {/* BASIC INFORMATION */}
+
+        <div className="campaign-form-section">
+          <h4>01 / Basic Information</h4>
+
+          <div className="campaign-form-grid">
+
+            <div className="campaign-field">
+              <label>CAMPAIGN NAME</label>
+              <input
+                type="text"
+                value={campaignForm.name}
+                onChange={(e) =>
+                  setCampaignForm({
+                    ...campaignForm,
+                    name: e.target.value,
+                  })
+                }
+                placeholder="Example: Winter Sale"
+                required
+              />
+            </div>
+
+           <div className="campaign-field">
+  <label>CAMPAIGN BANNER IMAGE</label>
+
+  <label className="campaign-upload-button">
+    <input
+      type="file"
+      accept="image/*"
+      hidden
+      disabled={campaignBannerUploading}
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        if (file) uploadCampaignBanner(file);
+        e.target.value = "";
+      }}
+    />
+
+    <span className="campaign-upload-icon">↑</span>
+
+    <span>
+      {campaignBannerUploading
+        ? "UPLOADING IMAGE..."
+        : "CHOOSE IMAGE FROM YOUR PHONE"}
+    </span>
+  </label>
+
+  {campaignForm.banner_url && (
+    <div className="campaign-upload-preview">
+      <img
+        src={campaignForm.banner_url}
+        alt="Campaign banner"
+      />
+
+      <button
+        type="button"
+        onClick={() =>
+          setCampaignForm({
+            ...campaignForm,
+            banner_url: "",
+          })
+        }
+      >
+        REMOVE IMAGE ×
+      </button>
+    </div>
+  )}
+</div>
+          </div>
+
+          {campaignForm.banner_url && (
+            <div className="campaign-banner-preview">
+              <img
+                src={campaignForm.banner_url}
+                alt="Campaign banner preview"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+              <span>BANNER PREVIEW</span>
+            </div>
+          )}
+
+          <div className="campaign-field campaign-description-field">
+            <label>CAMPAIGN DESCRIPTION</label>
+            <textarea
+              value={campaignForm.description}
+              onChange={(e) =>
+                setCampaignForm({
+                  ...campaignForm,
+                  description: e.target.value,
+                })
+              }
+              placeholder="Describe your campaign..."
+              rows="4"
+            />
+          </div>
+        </div>
+
+        {/* DISCOUNT SETTINGS */}
+
+        <div className="campaign-form-section">
+          <h4>02 / Discount Settings</h4>
+
+          <div className="campaign-form-grid">
+
+            <div className="campaign-field">
+              <label>DISCOUNT TYPE</label>
+
+              <select
+                value={campaignForm.discount_type}
+                onChange={(e) =>
+                  setCampaignForm({
+                    ...campaignForm,
+                    discount_type: e.target.value,
+                  })
+                }
+              >
+                <option value="percentage">
+                  Percentage Discount (%)
+                </option>
+
+                <option value="fixed">
+                  Fixed Discount (EGP)
+                </option>
+
+                <option value="free_shipping">
+                  Free Shipping
+                </option>
+              </select>
+            </div>
+
+            {campaignForm.discount_type !== "free_shipping" && (
+              <div className="campaign-field">
+                <label>
+                  DISCOUNT VALUE
+                  {campaignForm.discount_type === "percentage"
+                    ? " (%)"
+                    : " (EGP)"}
+                </label>
+
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  max={
+                    campaignForm.discount_type === "percentage"
+                      ? "100"
+                      : undefined
+                  }
+                  value={campaignForm.discount_value}
+                  onChange={(e) =>
+                    setCampaignForm({
+                      ...campaignForm,
+                      discount_value: e.target.value,
+                    })
+                  }
+                  required
+                />
+              </div>
+            )}
+
+          </div>
+
+          <div className="campaign-discount-preview">
+            <span>SELECTED OFFER</span>
+
+            <strong>
+              {campaignForm.discount_type === "percentage"
+                ? `${campaignForm.discount_value || 0}% OFF`
+                : campaignForm.discount_type === "fixed"
+                  ? `${formatMoney(campaignForm.discount_value || 0)} OFF`
+                  : "FREE SHIPPING"}
+            </strong>
+          </div>
+        </div>
+
+        {/* TARGET SETTINGS */}
+
+        <div className="campaign-form-section">
+          <h4>03 / Target Audience</h4>
+
+          <div className="campaign-form-grid">
+
+            <div className="campaign-field">
+              <label>APPLY CAMPAIGN TO</label>
+
+              <select
+                value={campaignForm.target_type}
+                onChange={(e) =>
+                  setCampaignForm({
+                    ...campaignForm,
+                    target_type: e.target.value,
+                    target_value: "",
+                  })
+                }
+              >
+                <option value="all">All Products</option>
+                <option value="category">Specific Category</option>
+                <option value="product">Specific Product</option>
+              </select>
+            </div>
+
+            {campaignForm.target_type !== "all" && (
+              <div className="campaign-field">
+                <label>
+                  {campaignForm.target_type === "category"
+                    ? "CATEGORY NAME"
+                    : "PRODUCT ID"}
+                </label>
+
+                <input
+                  type="text"
+                  value={campaignForm.target_value}
+                  onChange={(e) =>
+                    setCampaignForm({
+                      ...campaignForm,
+                      target_value: e.target.value,
+                    })
+                  }
+                  placeholder={
+                    campaignForm.target_type === "category"
+                      ? "Example: HOODIES"
+                      : "Enter product ID"
+                  }
+                  required
+                />
+              </div>
+            )}
+
+          </div>
+        </div>
+
+        {/* SCHEDULE */}
+
+        <div className="campaign-form-section">
+          <h4>04 / Campaign Schedule</h4>
+
+          <div className="campaign-form-grid">
+
+            <div className="campaign-field">
+              <label>START DATE & TIME</label>
+
+              <input
+                type="datetime-local"
+                value={campaignForm.start_at}
+                onChange={(e) =>
+                  setCampaignForm({
+                    ...campaignForm,
+                    start_at: e.target.value,
+                  })
+                }
+                required
+              />
+            </div>
+
+            <div className="campaign-field">
+              <label>END DATE & TIME</label>
+
+              <input
+                type="datetime-local"
+                value={campaignForm.end_at}
+                onChange={(e) =>
+                  setCampaignForm({
+                    ...campaignForm,
+                    end_at: e.target.value,
+                  })
+                }
+                required
+              />
+            </div>
+
+          </div>
+        </div>
+
+        {/* STATUS */}
+
+        <div className="campaign-status-control">
+          <div>
+            <strong>Campaign Status</strong>
+            <p>
+              Enable this campaign when you are ready to make it active.
+            </p>
+          </div>
+
+          <label className="campaign-switch">
+            <input
+              type="checkbox"
+              checked={campaignForm.is_active}
+              onChange={(e) =>
+                setCampaignForm({
+                  ...campaignForm,
+                  is_active: e.target.checked,
+                })
+              }
+            />
+
+            <span className="campaign-switch-slider"></span>
+          </label>
+        </div>
+
+        {/* ACTIONS */}
+
+        <div className="campaign-form-actions">
+
+          <button
+            type="submit"
+            className="campaign-save-button"
+            disabled={campaignsSaving}
+          >
+            {campaignsSaving
+              ? "SAVING..."
+              : editingCampaign
+                ? "UPDATE CAMPAIGN"
+                : "CREATE CAMPAIGN"}
+
+            {!campaignsSaving && <span> →</span>}
+          </button>
+
+          {editingCampaign && (
+            <button
+              type="button"
+              className="campaign-cancel-button"
+              onClick={startNewCampaign}
+            >
+              CANCEL EDIT
+            </button>
+          )}
+
+        </div>
+
+      </form>
+    </div>
+
+    {/* CAMPAIGNS LIST */}
+
+    <div className="campaigns-list-heading">
+      <div>
+        <span className="campaigns-eyebrow">PROMOTION OVERVIEW</span>
+        <h3>All Campaigns</h3>
+        <p>Manage and monitor all your store promotions.</p>
+      </div>
+
+      <span className="campaigns-count">
+        {campaigns.length} CAMPAIGNS
+      </span>
+    </div>
+
+    {campaignsLoading ? (
+
+      <div className="campaigns-empty-state">
+        <div className="campaigns-loader"></div>
+        <p>Loading campaigns...</p>
+      </div>
+
+    ) : campaigns.length === 0 ? (
+
+      <div className="campaigns-empty-state">
+        <span className="campaigns-empty-icon">%</span>
+        <h3>No Campaigns Yet</h3>
+        <p>Create your first campaign to start promoting your products.</p>
+      </div>
+
+    ) : (
+
+      <div className="campaigns-grid">
+
+        {campaigns.map((campaign) => (
+
+          <article className="campaign-card" key={campaign.id}>
+
+            {/* BANNER */}
+
+            <div className="campaign-card-banner">
+
+              {campaign.banner_url ? (
+                <img
+                  src={campaign.banner_url}
+                  alt={campaign.name}
+                />
+              ) : (
+                <div className="campaign-no-banner">
+                  <span>ALTMAX</span>
+                  <small>CAMPAIGN</small>
+                </div>
+              )}
+
+              <span
+                className={`campaign-status-badge ${
+                  campaign.is_active ? "is-active" : "is-inactive"
+                }`}
+              >
+                <span></span>
+                {campaign.is_active ? "ACTIVE" : "INACTIVE"}
+              </span>
+
+            </div>
+
+            {/* DETAILS */}
+
+            <div className="campaign-card-content">
+
+              <div className="campaign-card-id">
+                CAMPAIGN #{campaign.id}
+              </div>
+
+              <h3>{campaign.name}</h3>
+
+              <p className="campaign-card-description">
+                {campaign.description || "No description available."}
+              </p>
+
+              {/* DISCOUNT */}
+
+              <div className="campaign-card-discount">
+                <span>CAMPAIGN OFFER</span>
+
+                <strong>
+                  {campaign.discount_type === "percentage"
+                    ? `${campaign.discount_value}% OFF`
+                    : campaign.discount_type === "fixed"
+                      ? `${formatMoney(campaign.discount_value)} OFF`
+                      : "FREE SHIPPING"}
+                </strong>
+              </div>
+
+              {/* TARGET */}
+
+              <div className="campaign-card-info">
+                <span>TARGET</span>
+
+                <strong>
+                  {campaign.target_type.toUpperCase()}
+                  {campaign.target_value
+                    ? ` / ${campaign.target_value}`
+                    : ""}
+                </strong>
+              </div>
+
+              {/* DATES */}
+
+              <div className="campaign-card-dates">
+
+                <div>
+                  <span>STARTS</span>
+                  <strong>{formatDate(campaign.start_at)}</strong>
+                </div>
+
+                <div>
+                  <span>ENDS</span>
+                  <strong>{formatDate(campaign.end_at)}</strong>
+                </div>
+
+              </div>
+
+              {/* ACTIONS */}
+
+              <div className="campaign-card-actions">
+
+                <button
+                  type="button"
+                  className="campaign-edit-button"
+                  onClick={() => editCampaign(campaign)}
+                >
+                  EDIT
+                </button>
+
+                <button
+                  type="button"
+                  className="campaign-toggle-button"
+                  onClick={() => toggleCampaign(campaign)}
+                >
+                  {campaign.is_active ? "DEACTIVATE" : "ACTIVATE"}
+                </button>
+
+                <button
+                  type="button"
+                  className="campaign-delete-button"
+                  onClick={() => deleteCampaign(campaign)}
+                >
+                  DELETE
+                </button>
+
+              </div>
+
+            </div>
+
+          </article>
+
+        ))}
+
+      </div>
+
+    )}
+
+  </div>
+)}
+{/* SHIPPING ZONES */}
 
           {section === "shipping" && (
             <div className="admin-section">

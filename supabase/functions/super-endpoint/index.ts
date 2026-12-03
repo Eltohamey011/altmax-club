@@ -1,4 +1,7 @@
+// @ts-ignore Deno resolves this remote module at runtime.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+declare const Deno: any;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -61,6 +64,139 @@ function getProductPrice(product: any) {
 }
 
 // ==================================
+// SALES CAMPAIGN CALCULATION
+// ==================================
+
+function calculateCampaign(
+  campaigns: any[],
+  items: any[],
+  shippingFee: number
+) {
+  const now = Date.now();
+
+  const candidates = (campaigns || [])
+    .filter((campaign) => {
+      if (!campaign.is_active) return false;
+
+      const start = campaign.start_at
+        ? new Date(campaign.start_at).getTime()
+        : 0;
+
+      const end = campaign.end_at
+        ? new Date(campaign.end_at).getTime()
+        : Infinity;
+
+      return (
+        Number.isFinite(start) &&
+        (end === Infinity || Number.isFinite(end)) &&
+        start <= now &&
+        end > now
+      );
+    })
+    .map((campaign) => {
+      const eligibleItems = items.filter((item) => {
+        if (campaign.target_type === "all") return true;
+
+        if (campaign.target_type === "category") {
+          return (
+            String(item.category || "").trim().toLowerCase() ===
+            String(campaign.target_value || "").trim().toLowerCase()
+          );
+        }
+
+        if (campaign.target_type === "product") {
+          return (
+            String(item.product_id) ===
+            String(campaign.target_value)
+          );
+        }
+
+        return false;
+      });
+
+      const eligibleSubtotal = roundMoney(
+        eligibleItems.reduce(
+          (sum, item) => sum + Number(item.price) * Number(item.quantity),
+          0
+        )
+      );
+
+      let discountAmount = 0;
+      let shippingDiscount = 0;
+
+      const value = Number(campaign.discount_value);
+
+      // A campaign must match at least one cart item.
+      if (eligibleItems.length === 0) {
+        return {
+          campaign,
+          discountAmount: 0,
+          shippingDiscount: 0,
+          totalSavings: 0,
+        };
+      }
+
+      if (campaign.discount_type === "free_shipping") {
+        // Free-shipping campaigns do not require a positive discount_value.
+        shippingDiscount = roundMoney(shippingFee);
+      } else if (
+        !Number.isFinite(value) ||
+        value <= 0
+      ) {
+        return {
+          campaign,
+          discountAmount: 0,
+          shippingDiscount: 0,
+          totalSavings: 0,
+        };
+      } else if (campaign.discount_type === "percentage") {
+        const percentage = Math.min(value, 100);
+
+        discountAmount = roundMoney(
+          Math.min(
+            eligibleSubtotal,
+            (eligibleSubtotal * percentage) / 100
+          )
+        );
+      } else if (campaign.discount_type === "fixed") {
+        discountAmount = roundMoney(
+          Math.min(value, eligibleSubtotal)
+        );
+      }
+
+      return {
+        campaign,
+        discountAmount,
+        shippingDiscount,
+        totalSavings: roundMoney(
+          discountAmount + shippingDiscount
+        ),
+      };
+    })
+    .filter((item) => item.totalSavings > 0);
+
+  // Apply only the single campaign that gives the highest saving.
+  candidates.sort((a, b) => {
+    if (b.totalSavings !== a.totalSavings) {
+      return b.totalSavings - a.totalSavings;
+    }
+
+    return (
+      new Date(b.campaign.created_at || 0).getTime() -
+      new Date(a.campaign.created_at || 0).getTime()
+    );
+  });
+
+  const selected = candidates[0];
+
+  return {
+    campaign: selected?.campaign || null,
+    campaignDiscountAmount: selected?.discountAmount || 0,
+    campaignShippingDiscount: selected?.shippingDiscount || 0,
+  };
+}
+
+// ==================================
 // ORDER EMAIL
 // ==================================
 
@@ -70,6 +206,11 @@ async function sendOrderEmail(
   items: any[],
   subtotal: number,
   flashSaleDiscount: number,
+  campaignName: string | null,
+  campaignDiscountType: string | null,
+  _campaignDiscountValue: number,
+  campaignDiscountAmount: number,
+  campaignShippingDiscount: number,
   discountPercent: number,
   discountAmount: number,
   couponCode: string | null,
@@ -134,6 +275,26 @@ async function sendOrderEmail(
         <p style="margin:8px 0;color:#ff5252;">
           Flash Sale Savings:
           - EGP ${flashSaleDiscount.toFixed(2)}
+        </p>
+      `
+      : "";
+
+  const campaignHtml =
+    campaignName &&
+    (campaignDiscountAmount > 0 || campaignShippingDiscount > 0)
+      ? `
+        <p style="margin:8px 0;color:#4ade80;">
+          Campaign (${escapeHtml(campaignName)}):
+          ${
+            campaignDiscountAmount > 0
+              ? `- EGP ${campaignDiscountAmount.toFixed(2)}`
+              : ""
+          }
+          ${
+            campaignShippingDiscount > 0
+              ? ` Free Shipping: - EGP ${campaignShippingDiscount.toFixed(2)}`
+              : ""
+          }
         </p>
       `
       : "";
@@ -222,6 +383,7 @@ async function sendOrderEmail(
           </p>
 
           ${flashSaleHtml}
+          ${campaignHtml}
           ${discountHtml}
           ${couponHtml}
           ${shippingHtml}
@@ -268,7 +430,7 @@ async function sendOrderEmail(
 // MAIN EDGE FUNCTION
 // ==================================
 
-Deno.serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -617,14 +779,14 @@ Deno.serve(async (req) => {
       }
     }
 
-    // FETCH PRODUCTS WITH FLASH SALE FIELDS
+    // FETCH PRODUCTS WITH CATEGORY AND FLASH SALE FIELDS
 
     const uniqueIds = [...new Set(productIds)];
 
     const { data: products, error: productsError } = await supabase
       .from("products")
       .select(
-        "id, name, price, sale_price, sale_end_at, sizes, colors, stock, is_active"
+        "id, name, category, price, sale_price, sale_end_at, sizes, colors, stock, is_active"
       )
       .in("id", uniqueIds)
       .eq("is_active", true);
@@ -642,7 +804,7 @@ Deno.serve(async (req) => {
     );
 
     const stockNeeded = new Map<number, number>();
-    const orderItems = [];
+    const orderItems: any[] = [];
 
     let itemCount = 0;
 
@@ -689,11 +851,12 @@ Deno.serve(async (req) => {
         throw new Error("Invalid product price");
       }
 
-      // SAVE BOTH PRICES
+      // SAVE BOTH PRICES AND PRODUCT CATEGORY
 
       orderItems.push({
         product_id: product.id,
         product_name: product.name,
+        category: product.category,
         size: item.size,
         color: item.color,
         quantity,
@@ -738,7 +901,41 @@ Deno.serve(async (req) => {
       )
     );
 
+    // ==================================
+    // SALES CAMPAIGNS
+    // ==================================
+
+    const { data: campaigns, error: campaignsError } = await supabase
+      .from("sales_campaigns")
+      .select(
+        "id, name, is_active, discount_type, discount_value, target_type, target_value, start_at, end_at, created_at"
+      )
+      .eq("is_active", true);
+
+    if (campaignsError) {
+      console.error("Campaign lookup error:", campaignsError);
+      throw new Error("Campaign lookup failed");
+    }
+
+    const campaignResult = calculateCampaign(
+      campaigns || [],
+      orderItems,
+      shippingFee
+    );
+
+    const selectedCampaign = campaignResult.campaign;
+
+    const campaignDiscountAmount = roundMoney(
+      campaignResult.campaignDiscountAmount
+    );
+
+    const campaignShippingDiscount = roundMoney(
+      campaignResult.campaignShippingDiscount
+    );
+
+    // ==================================
     // BUNDLE OFFERS
+    // ==================================
 
     const { data: offers, error: offersError } = await supabase
       .from("bundle_offers")
@@ -759,17 +956,29 @@ Deno.serve(async (req) => {
       ? Number(applicableOffer.discount_percent)
       : 0;
 
-    const discountAmount = roundMoney(
-      (subtotal * discountPercent) / 100
+    // Bundle discount is calculated after the campaign discount.
+    const subtotalAfterCampaign = roundMoney(
+      Math.max(0, subtotal - campaignDiscountAmount)
     );
 
-    // TOTAL AFTER BUNDLE DISCOUNT
+    const discountAmount = roundMoney(
+      (subtotalAfterCampaign * discountPercent) / 100
+    );
+
+    // TOTAL AFTER CAMPAIGN AND BUNDLE DISCOUNTS
 
     const totalAfterBundle = roundMoney(
-      subtotal - discountAmount
+      Math.max(
+        0,
+        subtotal -
+          campaignDiscountAmount -
+          discountAmount
+      )
     );
 
+    // ==================================
     // COUPON REDEMPTION
+    // ==================================
 
     let couponDiscountPercent = 0;
     let couponDiscountAmount = 0;
@@ -829,8 +1038,12 @@ Deno.serve(async (req) => {
       )
     );
 
+    const finalShippingFee = roundMoney(
+      Math.max(0, shippingFee - campaignShippingDiscount)
+    );
+
     const total = roundMoney(
-      totalBeforeShipping + shippingFee
+      totalBeforeShipping + finalShippingFee
     );
 
     // ==================================
@@ -849,13 +1062,30 @@ Deno.serve(async (req) => {
         city: verifiedCustomer.area,
         governorate: shippingGovernorate,
         area: shippingArea,
-        shipping_fee: shippingFee,
+        shipping_fee: finalShippingFee,
         address: verifiedCustomer.address.trim(),
         payment_method: verifiedCustomer.payment,
 
         subtotal,
 
         flash_sale_discount: flashSaleDiscount,
+
+        campaign_id: selectedCampaign
+          ? String(selectedCampaign.id)
+          : null,
+
+        campaign_name: selectedCampaign?.name || null,
+
+        campaign_discount_type:
+          selectedCampaign?.discount_type || null,
+
+        campaign_discount_value: Number(
+          selectedCampaign?.discount_value || 0
+        ),
+
+        campaign_discount_amount: campaignDiscountAmount,
+
+        campaign_shipping_discount: campaignShippingDiscount,
 
         discount_percent: discountPercent,
         discount_amount: discountAmount,
@@ -872,14 +1102,20 @@ Deno.serve(async (req) => {
       .single();
 
     if (orderError) {
-      console.error(orderError);
+      console.error("Order creation error:", orderError);
       throw new Error("Order creation failed");
     }
 
     // SAVE ORDER ITEMS
 
     const itemsWithOrderId = orderItems.map((item) => ({
-      ...item,
+      product_id: item.product_id,
+      product_name: item.product_name,
+      size: item.size,
+      color: item.color,
+      quantity: item.quantity,
+      price: item.price,
+      original_price: item.original_price,
       order_id: order.id,
     }));
 
@@ -888,7 +1124,7 @@ Deno.serve(async (req) => {
       .insert(itemsWithOrderId);
 
     if (itemsError) {
-      console.error(itemsError);
+      console.error("Order items creation error:", itemsError);
 
       await supabase
         .from("orders")
@@ -911,12 +1147,17 @@ Deno.serve(async (req) => {
         orderItems,
         subtotal,
         flashSaleDiscount,
+        selectedCampaign?.name || null,
+        selectedCampaign?.discount_type || null,
+        Number(selectedCampaign?.discount_value || 0),
+        campaignDiscountAmount,
+        campaignShippingDiscount,
         discountPercent,
         discountAmount,
         couponCode,
         couponDiscountPercent,
         couponDiscountAmount,
-        shippingFee,
+       shippingFee,
         total
       );
     } catch (emailError) {
@@ -938,6 +1179,18 @@ Deno.serve(async (req) => {
 
         flash_sale_discount: flashSaleDiscount,
 
+        campaign_id: selectedCampaign
+          ? String(selectedCampaign.id)
+          : null,
+        campaign_name: selectedCampaign?.name || null,
+        campaign_discount_type:
+          selectedCampaign?.discount_type || null,
+        campaign_discount_value: Number(
+          selectedCampaign?.discount_value || 0
+        ),
+        campaign_discount_amount: campaignDiscountAmount,
+        campaign_shipping_discount: campaignShippingDiscount,
+
         discount_percent: discountPercent,
         discount_amount: discountAmount,
 
@@ -947,7 +1200,7 @@ Deno.serve(async (req) => {
 
         governorate: shippingGovernorate,
         area: shippingArea,
-        shipping_fee: shippingFee,
+        shipping_fee: finalShippingFee,
 
         total,
       },
