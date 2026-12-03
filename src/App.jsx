@@ -36,7 +36,7 @@ function normalizeCategoryKey(value) {
 function App() {
   const [language, setLanguage] = useState("EN");
   const [supportOpen, setSupportOpen] = useState(false);
-
+  const [activePage, setActivePage] = useState("home");
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
@@ -1539,8 +1539,357 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
         </div>
       )}
 
-      <main>
+      <main className={["returns", "terms", "privacy"].includes(activePage) ? "returns-mode" : ""}>
+{/* RETURNS & REFUNDS PAGE */}
+{activePage === "returns" && (
+  <section className="returns-page">
+    <div className="returns-container">
+      <button
+        type="button"
+        className="returns-back-button"
+        onClick={() => {
+  setActivePage("home");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}}
+      >
+        {isArabic ? "← العودة للمتجر" : "← BACK TO STORE"}
+      </button>
 
+      <div className="returns-heading">
+        <p>ALTMAX CLUB</p>
+        <h1>
+          {isArabic ? "الاسترجاع والاسترداد" : "RETURNS & REFUNDS"}
+        </h1>
+        <span>
+          {isArabic
+            ? "رضاك وثقتك هما أولويتنا."
+            : "Your satisfaction and trust matter to us."}
+        </span>
+      </div>
+
+      <div className="returns-content" dir={isArabic ? "rtl" : "ltr"}>
+        <div className="returns-card">
+          <h2>{isArabic ? "1. مدة الاسترجاع والاستبدال" : "1. Return & Exchange Period"}</h2>
+          <p>
+  {isArabic
+    ? "يمكنك طلب استرجاع أو استبدال المنتج خلال 14 يومًا من تاريخ استلامه دون إبداء أسباب، مع مراعاة الاستثناءات المنصوص عليها في قانون حماية المستهلك المصري."
+    : "You may request a return or exchange within 14 days of receiving the product without giving a reason, subject to the exceptions provided under Egyptian Consumer Protection Law."}
+</p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "2. المنتجات المعيبة أو غير المطابقة" : "2. Defective or Incorrect Products"}</h2>
+          <p>
+            {isArabic
+              ? "إذا وصل إليك منتج به عيب أو لا يطابق طلبك، يمكنك التواصل معنا خلال 30 يومًا من الاستلام لمساعدتك في حل المشكلة، وفقًا للقانون."
+              : "If you receive a defective product or an item that does not match your order, contact us within 30 days of receipt so we can help resolve the issue in accordance with the law."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "3. كيفية تقديم طلب" : "3. How to Request a Return"}</h2>
+          <p>
+            {isArabic
+              ? "تواصل معنا عبر واتساب أو البريد الإلكتروني، مع توضيح رقم الطلب وسبب طلب الاسترجاع أو الاستبدال. سيقوم فريقنا بمساعدتك في الخطوات التالية."
+              : "Contact us through WhatsApp or email with your order number and reason for the return or exchange. Our team will guide you through the next steps."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "4. المبالغ المستردة" : "4. Refunds"}</h2>
+         <p>
+  {isArabic
+    ? "يتم رد المبلغ خلال مدة لا تتجاوز 7 أيام من إعادة المنتج، وبطريقة الدفع الأصلية، ما لم يتم الاتفاق على طريقة أخرى، وذلك وفقًا للقانون المصري."
+    : "Refunds will be issued within no more than 7 days after the product is returned, using the original payment method unless another method is agreed upon, in accordance with Egyptian law."}
+</p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "5. تواصل معنا" : "5. Contact Us"}</h2>
+          <p>
+            {isArabic
+              ? "لأي استفسار بخصوص الاسترجاع أو الاستبدال، يمكنك التواصل معنا:"
+              : "For any questions about returns or exchanges, you can contact us:"}
+          </p>
+
+          <a href="https://wa.me/201505309230" target="_blank" rel="noreferrer">
+            WhatsApp: +20 150 530 9230
+          </a>
+
+          <a href="mailto:horusmasr2@gmail.com">
+            Email: horusmasr2@gmail.com
+          </a>
+        </div>
+
+        <p className="returns-note">
+          {isArabic
+            ? "تخضع هذه السياسة لقانون حماية المستهلك المصري رقم 181 لسنة 2018 واللوائح المعمول بها."
+            : "This policy is subject to Egyptian Consumer Protection Law No. 181 of 2018 and applicable regulations."}
+        </p>
+      </div>
+    </div>
+  </section>
+)}{/* TERMS & CONDITIONS PAGE */}
+{activePage === "terms" && (
+  <section className="returns-page">
+    <div className="returns-container">
+      <button
+        type="button"
+        className="returns-back-button"
+        onClick={() => {
+          setActivePage("home");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      >
+        {isArabic ? "← العودة للمتجر" : "← BACK TO STORE"}
+      </button>
+
+      <div className="returns-heading">
+        <p>ALTMAX CLUB</p>
+        <h1>
+          {isArabic ? "الشروط والأحكام" : "TERMS & CONDITIONS"}
+        </h1>
+        <span>
+          {isArabic
+            ? "يرجى قراءة الشروط التالية قبل استخدام المتجر."
+            : "Please read these terms before using our store."}
+        </span>
+      </div>
+
+      <div className="returns-content" dir={isArabic ? "rtl" : "ltr"}>
+        <div className="returns-card">
+          <h2>{isArabic ? "1. قبول الشروط" : "1. Acceptance of Terms"}</h2>
+          <p>
+            {isArabic
+              ? "باستخدامك لمتجر ALTMAX CLUB أو إتمام عملية شراء من خلاله، فإنك توافق على الالتزام بهذه الشروط والأحكام والقوانين المعمول بها في جمهورية مصر العربية."
+              : "By using ALTMAX CLUB or placing an order through our store, you agree to these terms and conditions and the applicable laws of the Arab Republic of Egypt."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "2. المنتجات والأسعار" : "2. Products & Prices"}</h2>
+          <p>
+            {isArabic
+              ? "نسعى إلى عرض المنتجات وأوصافها وأسعارها بدقة. جميع الأسعار موضحة بالجنيه المصري، وقد تتغير الأسعار أو تفاصيل المنتجات دون إشعار مسبق، مع مراعاة الطلبات التي تم تأكيدها."
+              : "We aim to display products, descriptions, and prices accurately. All prices are shown in Egyptian Pounds (EGP). Prices and product details may change without prior notice, subject to already confirmed orders."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "3. الطلبات وتأكيد الشراء" : "3. Orders & Confirmation"}</h2>
+          <p>
+            {isArabic
+              ? "يُرجى التأكد من صحة بيانات التواصل وعنوان التوصيل قبل إرسال الطلب. إرسال الطلب لا يعني قبوله نهائيًا، وسيتم تأكيد الطلب وفقًا لإجراءات المتجر."
+              : "Please ensure that your contact and delivery details are correct before submitting an order. Submitting an order does not constitute final acceptance. Orders are confirmed according to our store procedures."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "4. الدفع والتوصيل" : "4. Payment & Delivery"}</h2>
+          <p>
+            {isArabic
+              ? "تظهر طرق الدفع المتاحة وتفاصيل التوصيل أثناء إتمام الطلب. قد تختلف مدة التوصيل حسب موقع العميل وظروف الشحن."
+              : "Available payment methods and delivery details are displayed during checkout. Delivery times may vary depending on the customer's location and shipping conditions."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "5. الاسترجاع والاستبدال" : "5. Returns & Exchanges"}</h2>
+          <p>
+            {isArabic
+              ? "تخضع طلبات الاسترجاع والاستبدال لسياسة الاسترجاع والاسترداد المنشورة على المتجر، ولحقوق المستهلك المقررة بموجب القانون المصري."
+              : "Return and exchange requests are subject to the Returns & Refunds Policy published on our store and to consumer rights under Egyptian law."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "6. الاستخدام المقبول" : "6. Acceptable Use"}</h2>
+          <p>
+            {isArabic
+              ? "يتعهد المستخدم بتقديم بيانات صحيحة وعدم استخدام المتجر لأي غرض غير قانوني أو بطريقة قد تضر بالمتجر أو مستخدميه."
+              : "Users agree to provide accurate information and not to use the store for unlawful purposes or in any way that may harm the store or its users."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "7. الملكية الفكرية" : "7. Intellectual Property"}</h2>
+          <p>
+            {isArabic
+              ? "جميع حقوق العلامة التجارية ALTMAX CLUB والمحتوى والتصميمات والعناصر المنشورة على المتجر محفوظة لأصحابها، ولا يجوز استخدامها أو نسخها دون إذن."
+              : "All rights to the ALTMAX CLUB brand, content, designs, and materials published on the store are reserved. They may not be used or copied without permission."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "8. التعديلات على الشروط" : "8. Changes to These Terms"}</h2>
+          <p>
+            {isArabic
+              ? "قد نقوم بتحديث هذه الشروط من وقت لآخر. سيتم نشر أي تعديلات على هذه الصفحة، ويُعمل بها من تاريخ نشرها."
+              : "We may update these terms from time to time. Any changes will be published on this page and will take effect from the date of publication."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "9. القانون المعمول به" : "9. Governing Law"}</h2>
+          <p>
+            {isArabic
+              ? "تخضع هذه الشروط للقوانين المعمول بها في جمهورية مصر العربية، مع عدم الإخلال بحقوق المستهلك القانونية."
+              : "These terms are governed by the applicable laws of the Arab Republic of Egypt, without prejudice to statutory consumer rights."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "10. التواصل معنا" : "10. Contact Us"}</h2>
+          <p>
+            {isArabic
+              ? "لأي استفسارات بخصوص هذه الشروط، يمكنك التواصل معنا:"
+              : "For any questions regarding these terms, you can contact us:"}
+          </p>
+
+          <a href="https://wa.me/201505309230" target="_blank" rel="noreferrer">
+            WhatsApp: +20 150 530 9230
+          </a>
+
+          <a href="mailto:horusmasr2@gmail.com">
+            Email: horusmasr2@gmail.com
+          </a>
+        </div>
+
+        <p className="returns-note">
+          {isArabic
+            ? "تاريخ آخر تحديث: 3 ديسمبر 2026"
+            : "Last updated: December 3, 2026"}
+        </p>
+      </div>
+    </div>
+  </section>
+)}
+{/* PRIVACY POLICY PAGE */}
+{activePage === "privacy" && (
+  <section className="returns-page">
+    <div className="returns-container">
+      <button
+        type="button"
+        className="returns-back-button"
+        onClick={() => {
+          setActivePage("home");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      >
+        {isArabic ? "← العودة للمتجر" : "← BACK TO STORE"}
+      </button>
+
+      <div className="returns-heading">
+        <p>ALTMAX CLUB</p>
+        <h1>
+          {isArabic ? "سياسة الخصوصية" : "PRIVACY POLICY"}
+        </h1>
+        <span>
+          {isArabic
+            ? "خصوصيتك وأمان بياناتك من أولوياتنا."
+            : "Your privacy and data security matter to us."}
+        </span>
+      </div>
+
+      <div className="returns-content" dir={isArabic ? "rtl" : "ltr"}>
+        <div className="returns-card">
+          <h2>{isArabic ? "1. المعلومات التي نجمعها" : "1. Information We Collect"}</h2>
+          <p>
+            {isArabic
+              ? "عند استخدام المتجر أو إتمام طلب، قد نجمع المعلومات التي تقدمها مثل الاسم ورقم الهاتف والبريد الإلكتروني وعنوان التوصيل وتفاصيل الطلب."
+              : "When you use our store or place an order, we may collect information you provide, such as your name, phone number, email address, delivery address, and order details."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "2. كيفية استخدام المعلومات" : "2. How We Use Your Information"}</h2>
+          <p>
+            {isArabic
+              ? "نستخدم بياناتك لمعالجة الطلبات وتوصيل المنتجات والتواصل معك بشأن طلبك والرد على استفساراتك وتحسين خدمات المتجر."
+              : "We use your information to process orders, deliver products, communicate with you about your order, respond to inquiries, and improve our store services."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "3. مشاركة المعلومات" : "3. Sharing Information"}</h2>
+          <p>
+            {isArabic
+              ? "قد نشارك المعلومات الضرورية فقط مع شركات الشحن ومقدمي خدمات الدفع والجهات التي تساعدنا في تشغيل المتجر، وذلك بالقدر اللازم لتنفيذ الخدمات أو وفقًا لما يقتضيه القانون."
+              : "We may share only necessary information with shipping companies, payment service providers, and parties that help us operate the store, to the extent required to provide services or comply with the law."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "4. حماية البيانات" : "4. Data Security"}</h2>
+          <p>
+            {isArabic
+              ? "نتخذ إجراءات مناسبة للمساعدة في حماية بياناتك من الوصول أو الاستخدام أو الإفصاح غير المصرح به. ومع ذلك، لا يمكن ضمان أمان أي وسيلة نقل أو تخزين إلكتروني بشكل مطلق."
+              : "We take appropriate measures to help protect your information against unauthorized access, use, or disclosure. However, no electronic transmission or storage method can be guaranteed to be completely secure."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "5. معلومات الدفع" : "5. Payment Information"}</h2>
+          <p>
+            {isArabic
+              ? "تتم معالجة المدفوعات الإلكترونية من خلال مقدمي خدمات الدفع المعتمدين. لا نطلب منك إرسال كلمات المرور أو بيانات البطاقة السرية عبر واتساب أو البريد الإلكتروني."
+              : "Electronic payments are processed through payment service providers. We will never ask you to send passwords or confidential card details through WhatsApp or email."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "6. ملفات تعريف الارتباط" : "6. Cookies"}</h2>
+          <p>
+            {isArabic
+              ? "قد يستخدم المتجر ملفات تعريف الارتباط أو تقنيات مشابهة لتحسين تجربة الاستخدام وتشغيل بعض وظائف الموقع."
+              : "Our store may use cookies or similar technologies to improve your browsing experience and support certain website functions."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "7. حقوقك وطلب تعديل البيانات" : "7. Your Rights & Data Requests"}</h2>
+          <p>
+            {isArabic
+              ? "يمكنك التواصل معنا لطلب مراجعة بياناتك أو تصحيحها أو الاستفسار عن كيفية استخدامها، مع مراعاة الالتزامات القانونية المتعلقة بالاحتفاظ بسجلات الطلبات."
+              : "You may contact us to request access to or correction of your information, or to ask how it is used, subject to legal obligations regarding order record retention."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "8. التعديلات على السياسة" : "8. Changes to This Policy"}</h2>
+          <p>
+            {isArabic
+              ? "قد نقوم بتحديث سياسة الخصوصية من وقت لآخر، وسيتم نشر أي تعديلات على هذه الصفحة."
+              : "We may update this Privacy Policy from time to time. Any changes will be published on this page."}
+          </p>
+        </div>
+
+        <div className="returns-card">
+          <h2>{isArabic ? "9. تواصل معنا" : "9. Contact Us"}</h2>
+          <p>
+            {isArabic
+              ? "إذا كانت لديك أسئلة أو طلبات تتعلق بخصوصية بياناتك، يمكنك التواصل معنا:"
+              : "If you have questions or requests regarding your privacy, you can contact us:"}
+          </p>
+
+          <a href="https://wa.me/201505309230" target="_blank" rel="noreferrer">
+            WhatsApp: +20 150 530 9230
+          </a>
+
+          <a href="mailto:horusmasr2@gmail.com">
+            Email: horusmasr2@gmail.com
+          </a>
+        </div>
+
+        <p className="returns-note">
+          {isArabic
+            ? "تاريخ آخر تحديث: 3 ديسمبر 2026"
+            : "Last updated: December 3, 2026"}
+        </p>
+      </div>
+    </div>
+  </section>
+)}
         {/* HERO */}
         <section className="hero" id="home">
           <p className="subtitle">
@@ -2425,14 +2774,68 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
         )}
       </main>
 
-      {/* FOOTER */}
-      <footer>
-        <div className="logo">ALTMAX CLUB.</div>
+     {/* FOOTER */}
+<footer>
+  <div className="logo">ALTMAX CLUB.</div>
 
-        <p>
-          © 2026 ALTMAX CLUB. ALL RIGHTS RESERVED.
-        </p>
-      </footer>
+  <div className="footer-links">
+    <button
+      type="button"
+      onClick={() => {
+        setActivePage("home");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }}
+    >
+      {isArabic ? "الرئيسية" : "HOME"}
+    </button>
+
+    <button
+      type="button"
+      onClick={() => {
+        setActivePage("returns");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }}
+    >
+      {isArabic ? "سياسة الاسترجاع والاسترداد" : "RETURNS & REFUNDS"}
+    </button>
+    <button
+  type="button"
+  onClick={() => {
+    setActivePage("terms");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }}
+>
+  {isArabic ? "الشروط والأحكام" : "TERMS & CONDITIONS"}
+</button>
+<button
+  type="button"
+  onClick={() => {
+    setActivePage("privacy");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }}
+>
+  {isArabic ? "سياسة الخصوصية" : "PRIVACY POLICY"}
+</button>
+  </div>
+
+  <div className="footer-contact">
+    <p>
+      {isArabic
+        ? "ميت غمر، محافظة الدقهلية، مصر"
+        : "Mit Ghamr, Dakahlia, Egypt"}
+    </p>
+
+    <a href="https://wa.me/201505309230" target="_blank" rel="noreferrer">
+      +20 150 530 9230
+    </a>
+
+    <a href="mailto:horusmasr2@gmail.com">
+      horusmasr2@gmail.com
+    </a>
+  </div>
+
+  <p>© 2026 ALTMAX CLUB. ALL RIGHTS RESERVED.</p>
+</footer>
     </div>
   );
 }
