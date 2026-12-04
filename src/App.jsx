@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import { Turnstile } from "@marsidev/react-turnstile";
 import Admin from "./Admin";
+import HomepageSections from "./HomepageSections";
 import "./App.css";
 
 // حساب سعر Flash Sale والتحقق من صلاحية العرض
@@ -76,6 +77,7 @@ function App() {
 const [campaigns, setCampaigns] = useState([]);
 
   const [cart, setCart] = useState([]);
+  const [cartOpen, setCartOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [selectedOptions, setSelectedOptions] = useState({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -612,6 +614,7 @@ setLoading(false);
         setAccountOpen(false);
         setImagePreview(null);
         setSupportOpen(false);
+        setCartOpen(false);
       }
     }
 
@@ -930,11 +933,26 @@ setLoading(false);
         cartId: Date.now() + Math.random(),
       },
     ]);
+    setCartOpen(true);
 
     alert(
       isArabic
         ? "تمت إضافة المنتج إلى السلة!"
         : "Product added to cart!"
+    );
+  }
+
+  function updateCartQuantity(cartId, change) {
+    setCart((current) =>
+      current.map((item) => {
+        if (item.cartId !== cartId) return item;
+
+        const currentQuantity = Number(item.quantity || 1);
+        return {
+          ...item,
+          quantity: Math.max(1, currentQuantity + change),
+        };
+      })
     );
   }
 
@@ -1152,9 +1170,17 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
             {language}
           </button>
 
-          <a href="#cart" className="cart">
-            {t.cart} ({itemCount})
-          </a>
+          <button
+            type="button"
+            className="cart nav-cart-button"
+            onClick={() => setCartOpen(true)}
+            aria-label={isArabic ? `فتح السلة، ${itemCount} قطعة` : `Open cart, ${itemCount} items`}
+            aria-expanded={cartOpen}
+          >
+            <span className="nav-cart-icon" aria-hidden="true">♧</span>
+            <span>{t.cart}</span>
+            <span className="nav-cart-count">{itemCount}</span>
+          </button>
 
           <button
             className="account-nav-button"
@@ -1920,6 +1946,9 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
           </div>
         </section>
 
+        {/* DYNAMIC HOMEPAGE SECTIONS — PUBLISHED ONLY */}
+        <HomepageSections products={products} language={language} />
+
         {/* HOMEPAGE OFFERS */}
         {displayOffers.length > 0 && (
           <section className="offers-banner" id="offers">
@@ -2315,12 +2344,43 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
           </div>
         </section>
 
-        {/* CART */}
-        <section className="cart-section" id="cart">
-          <div className="section-heading">
-            <p>{t.yourSelection}</p>
-            <h2>{t.shoppingCart}</h2>
-          </div>
+        {/* PREMIUM SIDE CART DRAWER */}
+        {cartOpen && (
+          <div
+            className="cart-drawer-overlay"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setCartOpen(false);
+            }}
+          >
+            <section
+              className="cart-section cart-drawer"
+              id="cart"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cart-drawer-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="cart-drawer-header">
+                <div>
+                  <span className="cart-drawer-kicker">ALTMAX CLUB / YOUR SELECTION</span>
+                  <h2 id="cart-drawer-title">{isArabic ? "سلة التسوق" : "YOUR BAG"}</h2>
+                  <p>{itemCount} {isArabic ? "قطعة في السلة" : itemCount === 1 ? "ITEM IN YOUR BAG" : "ITEMS IN YOUR BAG"}</p>
+                </div>
+                <button
+                  type="button"
+                  className="cart-drawer-close"
+                  onClick={() => setCartOpen(false)}
+                  aria-label={isArabic ? "إغلاق السلة" : "Close cart"}
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="cart-drawer-content">
+                <div className="section-heading cart-drawer-section-heading">
+                  <p>{t.yourSelection}</p>
+                  <h2>{t.shoppingCart}</h2>
+                </div>
 
           {cart.length === 0 ? (
             <p className="empty-cart">{t.emptyCart}</p>
@@ -2335,38 +2395,83 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
                 const itemIsOnSale =
                   currentItemPrice < Number(item.price);
 
+                const itemImage =
+                  item.image || item.image_url || item.image_urls?.[0] || "";
+                const itemQuantity = Number(item.quantity || 1);
+
                 return (
                   <div className="cart-item" key={item.cartId}>
-                    <div>
-                      <h3>{item.name}</h3>
+                    <div className="cart-item-main">
+                      <div className="cart-item-image">
+                        {itemImage ? (
+                          <img src={itemImage} alt={item.name} loading="lazy" />
+                        ) : (
+                          <span>ALTMAX</span>
+                        )}
+                      </div>
 
-                      <p>
-                        {t.size}: {item.selectedSize} | {t.color}:{" "}
-                        {item.selectedColor}
-                      </p>
+                      <div className="cart-item-details">
+                        <span className="cart-item-eyebrow">
+                          ALTMAX CLUB / PRODUCT
+                        </span>
+                        <h3>{item.name}</h3>
 
-                      {itemIsOnSale ? (
-                        <div className="flash-sale-prices">
-                          <span className="flash-sale-old-price">
-                            EGP {Number(item.price).toLocaleString("en-EG")}
-                          </span>
+                        <div className="cart-item-variants">
+                          <span>{t.size}: <strong>{item.selectedSize}</strong></span>
+                          <span>{t.color}: <strong>{item.selectedColor}</strong></span>
+                        </div>
 
-                          <strong className="flash-sale-new-price">
+                        {itemIsOnSale ? (
+                          <div className="flash-sale-prices cart-item-prices">
+                            <span className="flash-sale-old-price">
+                              EGP {Number(item.price).toLocaleString("en-EG")}
+                            </span>
+                            <strong className="flash-sale-new-price">
+                              EGP {currentItemPrice.toLocaleString("en-EG")}
+                            </strong>
+                          </div>
+                        ) : (
+                          <strong className="cart-item-unit-price">
                             EGP {currentItemPrice.toLocaleString("en-EG")}
                           </strong>
-                        </div>
-                      ) : (
-                        <strong>
-                          EGP {currentItemPrice.toLocaleString("en-EG")}
-                        </strong>
-                      )}
+                        )}
+                      </div>
                     </div>
 
-                    <button
-                      onClick={() => removeFromCart(item.cartId)}
-                    >
-                      {t.remove}
-                    </button>
+                    <div className="cart-item-actions">
+                      <div className="cart-quantity-control" aria-label={isArabic ? "تغيير الكمية" : "Change quantity"}>
+                        <button
+                          type="button"
+                          className="cart-quantity-button"
+                          onClick={() => updateCartQuantity(item.cartId, -1)}
+                          disabled={itemQuantity <= 1}
+                          aria-label={isArabic ? "تقليل الكمية" : "Decrease quantity"}
+                        >
+                          −
+                        </button>
+                        <span>{itemQuantity}</span>
+                        <button
+                          type="button"
+                          className="cart-quantity-button"
+                          onClick={() => updateCartQuantity(item.cartId, 1)}
+                          aria-label={isArabic ? "زيادة الكمية" : "Increase quantity"}
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <strong className="cart-item-line-total">
+                        EGP {(currentItemPrice * itemQuantity).toLocaleString("en-EG")}
+                      </strong>
+
+                      <button
+                        type="button"
+                        className="cart-remove-button"
+                        onClick={() => removeFromCart(item.cartId)}
+                      >
+                        {t.remove}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -2483,7 +2588,14 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
                   className="shop-button"
                   onClick={() => {
                     resetTurnstile();
+                    setCartOpen(false);
                     setCheckoutOpen(true);
+                    setTimeout(() => {
+                      document.getElementById("checkout")?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "start",
+                      });
+                    }, 100);
                   }}
                 >
                   {t.checkout}
@@ -2491,7 +2603,10 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
               </div>
             </>
           )}
-        </section>
+              </div>
+            </section>
+          </div>
+        )}
 
         {/* CHECKOUT */}
         {checkoutOpen && (

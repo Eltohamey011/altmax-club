@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import "./Admin.css";
+import HomepageBuilder from "./HomepageBuilder";
 
 function Admin() {
   const [email, setEmail] = useState("");
@@ -2635,6 +2636,16 @@ async function downloadInvoice(order, items) {
           <b>{shippingZones.length}</b>
         </button>
 
+        <button
+          className={`admin-side-link ${section === "homepage-builder" ? "selected" : ""}`}
+          onClick={() => {
+            setSection("homepage-builder");
+            setSearch("");
+          }}
+        >
+          <span>▣</span> Homepage Builder
+        </button>
+
         <div className="admin-sidebar-bottom">
                       <div className="admin-profile">
             <div className="admin-avatar">A</div>
@@ -2671,6 +2682,8 @@ async function downloadInvoice(order, items) {
 ? "Categories"
 : section === "shipping"
 ? "Shipping Zones"
+: section === "homepage-builder"
+? "Homepage Builder"
 : "Flash Sale"}
             </h1>
           </div>
@@ -2747,6 +2760,8 @@ async function downloadInvoice(order, items) {
         </header>
 
         <div className="admin-main-content">
+
+          {section === "homepage-builder" && <HomepageBuilder />}
 
           {/* DASHBOARD */}
 

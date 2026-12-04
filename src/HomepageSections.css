@@ -1,0 +1,138 @@
+.homepage-dynamic-sections {
+  width: 100%;
+  overflow: hidden;
+}
+
+.homepage-dynamic-section {
+  width: 100%;
+  padding: 75px 5%;
+  transition: background 0.3s ease;
+}
+
+.homepage-dynamic-inner {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.homepage-dynamic-title {
+  font-size: clamp(28px, 4vw, 48px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-bottom: 14px;
+}
+
+.homepage-dynamic-description {
+  color: #aaa;
+  font-size: 15px;
+  line-height: 1.8;
+  max-width: 650px;
+  margin: 0 auto 35px;
+}
+
+.homepage-dynamic-grid {
+  display: grid;
+  gap: 22px;
+  margin-top: 35px;
+}
+
+.homepage-dynamic-product {
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+}
+
+.homepage-dynamic-product img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  display: block;
+  background: #151515;
+  transition: transform 0.4s ease;
+}
+
+.homepage-dynamic-product:hover img {
+  transform: scale(1.035);
+}
+
+.homepage-dynamic-product h3 {
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 14px;
+  color: inherit;
+}
+
+.homepage-dynamic-product p {
+  color: #aaa;
+  font-size: 14px;
+  margin-top: 7px;
+}
+
+.homepage-dynamic-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 30px;
+  margin-top: 35px;
+  background: #fff;
+  color: #080808;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  transition: 0.25s ease;
+}
+
+.homepage-dynamic-button:hover {
+  background: #ccc;
+  transform: translateY(-2px);
+}
+
+.homepage-announcement {
+  padding: 35px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: clamp(20px, 3vw, 32px);
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+@media (max-width: 900px) {
+  .homepage-dynamic-section {
+    padding: 55px 4%;
+  }
+
+  .homepage-dynamic-grid {
+    gap: 15px;
+  }
+}
+
+@media (max-width: 600px) {
+  .homepage-dynamic-section {
+    padding: 45px 16px;
+  }
+
+  .homepage-dynamic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px;
+  }
+
+  .homepage-dynamic-product h3 {
+    font-size: 13px;
+  }
+
+  .homepage-dynamic-product p {
+    font-size: 12px;
+  }
+
+  .homepage-dynamic-description {
+    font-size: 13px;
+  }
+
+  .homepage-dynamic-button {
+    width: 100%;
+  }
+}
