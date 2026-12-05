@@ -18,6 +18,17 @@ function Admin() {
   const [orders, setOrders] = useState([]);
   const [orderItems, setOrderItems] = useState([]);
   const [products, setProducts] = useState([]);
+ const [homepageAnalytics, setHomepageAnalytics] = useState({
+  totalViews: 0,
+  totalClicks: 0,
+  overallCTR: 0,
+  sections: [],
+});
+
+const [homepageAnalyticsLoading, setHomepageAnalyticsLoading] =
+  useState(false);
+
+const [homepageAnalyticsError, setHomepageAnalyticsError] = useState("");
   const [categories, setCategories] = useState([]);
   const [categoryForm, setCategoryForm] = useState({ name_en: "", name_ar: "", sort_order: 0, is_active: true });
   const [editingCategoryId, setEditingCategoryId] = useState(null);
@@ -311,7 +322,94 @@ const [campaignForm, setCampaignForm] = useState({
 
     setProducts(data || []);
   }
+async function loadHomepageAnalytics() {
+  setHomepageAnalyticsLoading(true);
+  setHomepageAnalyticsError("");
 
+  try {
+    const { data, error } = await supabase
+      .from("homepage_section_analytics")
+      .select("section_id, event_type");
+
+    if (error) throw error;
+
+    const { data: homepageSections, error: sectionsError } =
+      await supabase
+        .from("homepage_sections")
+        .select("id, section_type, published_config, draft_config");
+
+    if (sectionsError) throw sectionsError;
+
+    const sectionDetails = {};
+
+    (homepageSections || []).forEach((section) => {
+      sectionDetails[String(section.id)] = {
+        title:
+          section.published_config?.title ||
+          section.draft_config?.title ||
+          (section.section_type || "Section").replaceAll("_", " "),
+        type: section.section_type || "",
+      };
+    });
+
+    const sectionMap = {};
+
+    (data || []).forEach((event) => {
+      const id = String(event.section_id);
+
+      if (!sectionMap[id]) {
+        const details = sectionDetails[id];
+
+        sectionMap[id] = {
+          sectionId: id,
+          title: details?.title || `Section ${id}`,
+          type: details?.type || "unknown",
+          views: 0,
+          clicks: 0,
+          ctr: 0,
+        };
+      }
+
+      if (event.event_type === "view") {
+        sectionMap[id].views += 1;
+      } else if (event.event_type === "click") {
+        sectionMap[id].clicks += 1;
+      }
+    });
+
+    const sections = Object.values(sectionMap).map((item) => ({
+      ...item,
+      ctr: item.views
+        ? (item.clicks / item.views) * 100
+        : 0,
+    }));
+
+  sections.sort((a, b) => b.ctr - a.ctr);
+    const totalViews = sections.reduce(
+      (sum, item) => sum + item.views,
+      0
+    );
+
+    const totalClicks = sections.reduce(
+      (sum, item) => sum + item.clicks,
+      0
+    );
+
+    setHomepageAnalytics({
+      totalViews,
+      totalClicks,
+      overallCTR: totalViews
+        ? (totalClicks / totalViews) * 100
+        : 0,
+      sections,
+    });
+  } catch (error) {
+    console.error("Homepage analytics error:", error);
+    setHomepageAnalyticsError(error.message);
+  } finally {
+    setHomepageAnalyticsLoading(false);
+  }
+}
   // CATEGORY MANAGEMENT
 
   async function loadCategories() {
@@ -1963,6 +2061,51 @@ async function downloadInvoice(order, items) {
     await loadOrders();
   }
 
+  // MOBILE WALLET PAYMENT PROOF REVIEW
+
+  async function viewPaymentProof(proofPath) {
+    if (!proofPath) return;
+
+    const { data, error } = await supabase.storage
+      .from("payment-proofs")
+      .createSignedUrl(proofPath, 300);
+
+    if (error || !data?.signedUrl) {
+      console.error("Payment proof URL error:", error);
+      alert("Unable to open payment proof. Please check Storage permissions.");
+      return;
+    }
+
+    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function reviewPaymentProof(orderId, approved) {
+    const confirmed = window.confirm(
+      approved
+        ? "Confirm that you verified the transfer and mark this order as PAID?"
+        : "Reject this payment proof and mark the payment as FAILED?"
+    );
+
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        payment_proof_status: approved ? "approved" : "rejected",
+        payment_status: approved ? "paid" : "failed",
+      })
+      .eq("id", orderId);
+
+    if (error) {
+      console.error("Payment proof review error:", error);
+      alert("Unable to update payment proof status: " + error.message);
+      return;
+    }
+
+    await loadOrders();
+    alert(approved ? "Payment approved successfully." : "Payment proof rejected.");
+  }
+
   async function enableBrowserNotifications() {
     if (!("Notification" in window)) {
       alert("Your browser does not support notifications.");
@@ -2645,7 +2788,17 @@ async function downloadInvoice(order, items) {
         >
           <span>▣</span> Homepage Builder
         </button>
-
+<button
+  className={`admin-side-link ${
+    section === "homepage-analytics" ? "selected" : ""
+  }`}
+  onClick={() => {
+    setSection("homepage-analytics");
+    setSearch("");
+  }}
+>
+  <span>▥</span> Homepage Analytics
+</button>
         <div className="admin-sidebar-bottom">
                       <div className="admin-profile">
             <div className="admin-avatar">A</div>
@@ -2684,6 +2837,8 @@ async function downloadInvoice(order, items) {
 ? "Shipping Zones"
 : section === "homepage-builder"
 ? "Homepage Builder"
+: section === "homepage-analytics"
+? "Homepage Analytics"
 : "Flash Sale"}
             </h1>
           </div>
@@ -2762,7 +2917,121 @@ async function downloadInvoice(order, items) {
         <div className="admin-main-content">
 
           {section === "homepage-builder" && <HomepageBuilder />}
+{/* HOMEPAGE ANALYTICS */}
 
+{section === "homepage-analytics" && (
+  <div className="admin-section">
+    <div className="admin-section-heading">
+      <div>
+        <h2>Homepage Performance</h2>
+        <p>Track views, clicks and engagement across homepage sections.</p>
+      </div>
+
+      <button
+        className="admin-primary-button"
+        onClick={loadHomepageAnalytics}
+        disabled={homepageAnalyticsLoading}
+      >
+        {homepageAnalyticsLoading ? "LOADING..." : "↻ REFRESH"}
+      </button>
+    </div>
+
+    {homepageAnalyticsError && (
+      <div className="admin-empty">
+        Unable to load analytics: {homepageAnalyticsError}
+      </div>
+    )}
+
+    <div className="admin-stats-grid">
+      <div className="admin-stat-box">
+        <div className="admin-stat-top">
+          <span>TOTAL VIEWS</span>
+          <span className="admin-stat-icon">◉</span>
+        </div>
+        <h2>{homepageAnalytics.totalViews.toLocaleString()}</h2>
+        <small>Total homepage section views</small>
+      </div>
+
+      <div className="admin-stat-box">
+        <div className="admin-stat-top">
+          <span>TOTAL CLICKS</span>
+          <span className="admin-stat-icon">↗</span>
+        </div>
+        <h2>{homepageAnalytics.totalClicks.toLocaleString()}</h2>
+        <small>Total section button clicks</small>
+      </div>
+
+      <div className="admin-stat-box">
+        <div className="admin-stat-top">
+          <span>OVERALL CTR</span>
+          <span className="admin-stat-icon">％</span>
+        </div>
+        <h2>{homepageAnalytics.overallCTR.toFixed(2)}%</h2>
+        <small>Clicks compared to views</small>
+      </div>
+    </div>
+
+    <div className="admin-section-heading" style={{ marginTop: "35px" }}>
+      <div>
+        <h2>Section Performance</h2>
+        <p>Sections ranked by click-through rate.</p>
+      </div>
+    </div>
+
+   {homepageAnalyticsLoading ? (
+  <div className="admin-empty">
+    Loading homepage analytics...
+  </div>
+) : homepageAnalytics.sections.length === 0 ? (
+  <div className="admin-empty">
+    No homepage analytics data available yet.
+  </div>
+) : (
+  <div className="admin-table-wrapper">
+    <table className="admin-table">
+      <thead>
+        <tr>
+          <th>RANK</th>
+          <th>SECTION NAME</th>
+          <th>VIEWS</th>
+          <th>CLICKS</th>
+          <th>CTR</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        {homepageAnalytics.sections.map((item, index) => (
+          <tr key={item.sectionId}>
+            <td>#{index + 1}</td>
+
+            <td>
+              <strong>{item.title}</strong>
+              <small
+                style={{
+                  display: "block",
+                  opacity: 0.55,
+                  marginTop: "4px",
+                  textTransform: "capitalize",
+                }}
+              >
+                {item.type.replaceAll("_", " ")}
+              </small>
+            </td>
+
+            <td>{item.views.toLocaleString()}</td>
+            <td>{item.clicks.toLocaleString()}</td>
+
+            <td>
+              <strong>{item.ctr.toFixed(2)}%</strong>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+)}
+  </div>
+)}
           {/* DASHBOARD */}
 
           {section === "dashboard" && (
@@ -3160,6 +3429,65 @@ console.log("MATCHED ITEMS:", items);
                           <span>DELIVERY ADDRESS</span>
                           <p>{order.address || "No address provided"}</p>
                         </div>
+
+                        {order.payment_method === "Mobile Wallet" && (
+                          <div
+                            className="admin-payment-proof"
+                            style={{
+                              marginTop: "18px",
+                              padding: "18px",
+                              border: "1px solid #333",
+                              borderRadius: "10px",
+                              background: "#111",
+                              color: "#fff",
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", alignItems: "center" }}>
+                              <strong>MOBILE WALLET PAYMENT PROOF</strong>
+                              <span style={{ fontSize: "12px", textTransform: "uppercase", color: order.payment_proof_status === "approved" ? "#4ade80" : order.payment_proof_status === "rejected" ? "#f87171" : "#fbbf24" }}>
+                                {(order.payment_proof_status || "not_submitted").replaceAll("_", " ")}
+                              </span>
+                            </div>
+
+                            {order.payment_proof_url ? (
+                              <>
+                                <p style={{ margin: "10px 0", color: "#bbb", fontSize: "13px" }}>
+                                  Review the customer's uploaded transfer receipt before approving payment.
+                                </p>
+                                <button
+                                  type="button"
+                                  className="admin-primary-btn"
+                                  onClick={() => viewPaymentProof(order.payment_proof_url)}
+                                >
+                                  VIEW TRANSFER RECEIPT ↗
+                                </button>
+                                {order.payment_proof_status !== "approved" && (
+                                  <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "14px" }}>
+                                    <button
+                                      type="button"
+                                      className="admin-primary-btn"
+                                      style={{ background: "#166534", borderColor: "#166534" }}
+                                      onClick={() => reviewPaymentProof(order.id, true)}
+                                    >
+                                      APPROVE PAYMENT
+                                    </button>
+                                    {order.payment_proof_status !== "rejected" && (
+                                      <button
+                                        type="button"
+                                        className="admin-delete-order-btn"
+                                        onClick={() => reviewPaymentProof(order.id, false)}
+                                      >
+                                        REJECT PROOF
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <p style={{ marginTop: "10px", color: "#fbbf24" }}>Customer has not uploaded a transfer receipt yet.</p>
+                            )}
+                          </div>
+                        )}
 
                         <div className="admin-order-items">
                           <span>ORDER ITEMS</span>

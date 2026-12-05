@@ -86,6 +86,11 @@ const [campaigns, setCampaigns] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderId, setOrderId] = useState("");
 
+  // MOBILE WALLET PAYMENT PROOF
+  const [paymentProofFile, setPaymentProofFile] = useState(null);
+  const [paymentProofPreview, setPaymentProofPreview] = useState("");
+  const [paymentProofPath, setPaymentProofPath] = useState("");
+
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileKey, setTurnstileKey] = useState(0);
 
@@ -256,7 +261,7 @@ const [campaigns, setCampaigns] = useState([]);
     country: "Egypt",
     city: "",
     address: "",
-    payment: "Cash on Delivery",
+    payment: "Mobile Wallet",
   });
 // SMART SHIPPING
 const [shippingZones, setShippingZones] = useState([]);
@@ -969,6 +974,51 @@ setLoading(false);
       ...current,
       [name]: value,
     }));
+
+    if (name === "payment" && value !== "Mobile Wallet") {
+      setPaymentProofFile(null);
+      setPaymentProofPath("");
+      setPaymentProofPreview((current) => {
+        if (current) URL.revokeObjectURL(current);
+        return "";
+      });
+    }
+  }
+
+  function handlePaymentProofChange(e) {
+    const file = e.target.files?.[0] || null;
+
+    if (!file) return;
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    const maxSize = 7 * 1024 * 1024;
+
+    if (!allowedTypes.includes(file.type)) {
+      alert(
+        isArabic
+          ? "صيغة الصورة غير مدعومة. استخدم JPG أو PNG أو WEBP."
+          : "Unsupported image format. Please use JPG, PNG, or WEBP."
+      );
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > maxSize) {
+      alert(
+        isArabic
+          ? "حجم الصورة يجب ألا يتجاوز 7 ميجابايت."
+          : "The image must not exceed 7 MB."
+      );
+      e.target.value = "";
+      return;
+    }
+
+    setPaymentProofFile(file);
+    setPaymentProofPath("");
+    setPaymentProofPreview((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return URL.createObjectURL(file);
+    });
   }
 
   function resetTurnstile() {
@@ -1004,6 +1054,15 @@ setLoading(false);
       return;
     }
 
+    if (customer.payment === "Mobile Wallet" && !paymentProofFile && !paymentProofPath) {
+      alert(
+        isArabic
+          ? "من فضلك اختر صورة إيصال التحويل أولاً."
+          : "Please select your transfer receipt image first."
+      );
+      return;
+    }
+
     try {
       setIsSubmitting(true);
 
@@ -1021,6 +1080,69 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
   );
   return;
 }
+
+      // The upload action consumes its own Turnstile token. After the image
+      // uploads, the customer completes a fresh verification before placing
+      // the order, because Turnstile tokens are single-use.
+      if (customer.payment === "Mobile Wallet" && !paymentProofPath) {
+        const { data: uploadData, error: uploadError } = await supabase.functions.invoke(
+          "super-endpoint",
+          {
+           body: {
+  action: "create-payment-upload",
+
+  customer: {
+    name: customer.name.trim(),
+    phone: String(customer.phone || "").trim(),
+    email: customer.email.trim() || user?.email || "",
+    country: customer.country,
+    city: selectedShippingArea,
+    governorate: selectedGovernorate,
+    area: selectedShippingArea,
+    shipping_fee: shippingFee,
+    address: customer.address.trim(),
+    payment: customer.payment,
+  },
+
+  fileName: paymentProofFile.name,
+  fileType: paymentProofFile.type,
+  fileSize: paymentProofFile.size,
+  turnstileToken,
+}
+          }
+        );
+
+        if (uploadError) {
+          let details = uploadError.message || "Unable to prepare receipt upload.";
+          if (uploadError.context instanceof Response) {
+            const responseBody = await uploadError.context.clone().text();
+            details += ` | HTTP ${uploadError.context.status}: ${responseBody}`;
+          }
+          throw new Error(details);
+        }
+
+        if (!uploadData?.success || !uploadData.path || !uploadData.token) {
+          throw new Error(uploadData?.error || "Unable to prepare receipt upload.");
+        }
+
+        const { error: storageError } = await supabase.storage
+          .from("payment-proofs")
+          .uploadToSignedUrl(uploadData.path, uploadData.token, paymentProofFile, {
+            contentType: paymentProofFile.type,
+            upsert: false,
+          });
+
+        if (storageError) throw storageError;
+
+        setPaymentProofPath(uploadData.path);
+        alert(
+          isArabic
+            ? "تم رفع صورة الإيصال بنجاح. أكمل التحقق الأمني مرة أخرى، ثم اضغط تأكيد الطلب."
+            : "Receipt uploaded successfully. Complete the security verification again, then press Place Order."
+        );
+        return;
+      }
+console.log("ORDER CUSTOMER DEBUG:", customer);
       const { data, error } = await supabase.functions.invoke(
         "super-endpoint",
         {
@@ -1040,6 +1162,7 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
             items: orderItems,
             turnstileToken,
             couponCode: appliedCouponCode || null,
+            paymentProofPath: customer.payment === "Mobile Wallet" ? paymentProofPath : null,
           },
         }
       );
@@ -1067,6 +1190,12 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
       setOrderSubmitted(true);
       setCart([]);
       setCheckoutOpen(false);
+      setPaymentProofFile(null);
+      setPaymentProofPath("");
+      setPaymentProofPreview((current) => {
+        if (current) URL.revokeObjectURL(current);
+        return "";
+      });
 
       removeCoupon();
 
@@ -2743,14 +2872,102 @@ if (!selectedGovernorate || !selectedShippingArea || !selectedShippingZone) {
                   onChange={updateCustomer}
                   required
                 >
-                  <option value="Cash on Delivery">Cash on Delivery</option>
-                  <option value="Vodafone Cash">Vodafone Cash</option>
-                  <option value="Orange Cash">Orange Cash</option>
-                  <option value="Etisalat Cash">Etisalat Cash</option>
-                  <option value="WE Pay">WE Pay</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Mobile Wallet">Mobile Wallet</option>
+                 <option value="Visa">Visa / Mastercard</option>
                 </select>
               </label>
+
+              {customer.payment === "Mobile Wallet" && (
+                <div
+                  className="mobile-wallet-payment-box"
+                  style={{
+                    gridColumn: "1 / -1",
+                    padding: "22px",
+                    border: "1px solid rgba(255,255,255,0.16)",
+                    borderRadius: "14px",
+                    background: "rgba(255,255,255,0.035)",
+                    display: "grid",
+                    gap: "14px",
+                  }}
+                >
+                  <div>
+                    <h3 style={{ margin: "0 0 8px" }}>
+                      {isArabic ? "الدفع بالمحفظة الإلكترونية" : "MOBILE WALLET PAYMENT"}
+                    </h3>
+                    <p style={{ margin: "0 0 8px", lineHeight: 1.7 }}>
+                      {isArabic
+                        ? "حوّل إجمالي الطلب إلى رقم المحفظة التالي من أي محفظة إلكترونية، ثم ارفع صورة واضحة لإيصال التحويل."
+                        : "Transfer your order total to the wallet below using any e-wallet, then upload a clear image of the transfer receipt."}
+                    </p>
+                  </div>
+
+                  <div style={{ lineHeight: 1.9 }}>
+                    <p style={{ margin: 0 }}>
+                      <strong>{isArabic ? "رقم المحفظة:" : "Wallet number:"}</strong>{" "}
+                      <bdi dir="ltr">01200461468</bdi>
+                    </p>
+                    <p style={{ margin: 0 }}>
+                      <strong>{isArabic ? "اسم المستلم:" : "Wallet owner:"}</strong>{" "}
+                      {isArabic ? "يحيي محمد احمد التهامي" : "yahya mohamed ahmed eltohamey"}
+                    </p>
+                    <p style={{ margin: "8px 0 0", fontSize: "1.05rem" }}>
+                      <strong>{isArabic ? "المبلغ المطلوب:" : "Amount to transfer:"}</strong>{" "}
+                      <bdi dir="ltr">EGP {grandTotal.toLocaleString("en-EG")}</bdi>
+                    </p>
+                  </div>
+
+                  <label style={{ display: "grid", gap: "8px" }}>
+                    {isArabic ? "صورة إيصال التحويل" : "TRANSFER RECEIPT IMAGE"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                      onChange={handlePaymentProofChange}
+                      required={!paymentProofPath}
+                      disabled={isSubmitting}
+                    />
+                    <small style={{ opacity: 0.75, lineHeight: 1.6 }}>
+                      {isArabic
+                        ? "الصيغ المسموحة: JPG وPNG وWEBP — الحد الأقصى 7 ميجابايت."
+                        : "Allowed formats: JPG, PNG, WEBP — maximum size 7 MB."}
+                    </small>
+                  </label>
+
+                  {paymentProofPreview && (
+                    <div style={{ display: "grid", gap: "8px" }}>
+                      <img
+                        src={paymentProofPreview}
+                        alt={isArabic ? "معاينة إيصال التحويل" : "Transfer receipt preview"}
+                        style={{
+                          display: "block",
+                          width: "100%",
+                          maxWidth: "320px",
+                          maxHeight: "320px",
+                          objectFit: "contain",
+                          borderRadius: "10px",
+                          border: "1px solid rgba(255,255,255,0.2)",
+                        }}
+                      />
+                      <span style={{ fontSize: "0.85rem", opacity: 0.8 }}>
+                        {paymentProofFile?.name}
+                      </span>
+                    </div>
+                  )}
+
+                  {paymentProofPath && (
+                    <p role="status" style={{ margin: 0, color: "#8ee6a5" }}>
+                      ✓ {isArabic
+                        ? "تم رفع الإيصال. أكمل التحقق الأمني مرة أخرى ثم أكد الطلب."
+                        : "Receipt uploaded. Complete security verification again, then place your order."}
+                    </p>
+                  )}
+
+                  <small style={{ opacity: 0.75, lineHeight: 1.6 }}>
+                    {isArabic
+                      ? "سيظل الدفع قيد المراجعة حتى نتحقق من الإيصال يدويًا. رفع الصورة لا يعني تأكيد استلام المبلغ."
+                      : "Payment stays pending until we manually review the receipt. Uploading an image does not confirm that payment was received."}
+                  </small>
+                </div>
+              )}
 
               <div className="turnstile-container">
                 <p>{t.security}</p>

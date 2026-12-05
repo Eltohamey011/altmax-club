@@ -10,6 +10,15 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const PAYMENT_PROOF_BUCKET = "payment-proofs";
+const MAX_PAYMENT_PROOF_SIZE = 7 * 1024 * 1024;
+
+const ALLOWED_PROOF_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
 function response(data: object, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -36,6 +45,44 @@ function escapeHtml(value: unknown): string {
 
     return entities[char];
   });
+}
+
+// ==================================
+// TURNSTILE VERIFICATION
+// ==================================
+
+async function verifyTurnstile(token: unknown): Promise<boolean> {
+  if (!token || typeof token !== "string") {
+    return false;
+  }
+
+  const secret = Deno.env.get("TURNSTILE_SECRET_KEY");
+
+  if (!secret) {
+    throw new Error("Turnstile secret is missing");
+  }
+
+  const verification = await fetch(
+    "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        secret,
+        response: token,
+      }),
+    }
+  );
+
+  if (!verification.ok) {
+    return false;
+  }
+
+  const result = await verification.json();
+
+  return result.success === true;
 }
 
 // ==================================
@@ -126,7 +173,6 @@ function calculateCampaign(
 
       const value = Number(campaign.discount_value);
 
-      // A campaign must match at least one cart item.
       if (eligibleItems.length === 0) {
         return {
           campaign,
@@ -137,7 +183,6 @@ function calculateCampaign(
       }
 
       if (campaign.discount_type === "free_shipping") {
-        // Free-shipping campaigns do not require a positive discount_value.
         shippingDiscount = roundMoney(shippingFee);
       } else if (
         !Number.isFinite(value) ||
@@ -175,7 +220,6 @@ function calculateCampaign(
     })
     .filter((item) => item.totalSavings > 0);
 
-  // Apply only the single campaign that gives the highest saving.
   candidates.sort((a, b) => {
     if (b.totalSavings !== a.totalSavings) {
       return b.totalSavings - a.totalSavings;
@@ -358,6 +402,16 @@ async function sendOrderEmail(
         <p><strong>Address:</strong> ${escapeHtml(customer.address)}</p>
         <p><strong>Payment:</strong> ${escapeHtml(customer.payment)}</p>
 
+        ${
+          customer.payment === "Mobile Wallet"
+            ? `
+              <p style="color:#facc15;">
+                Payment proof uploaded — awaiting admin verification.
+              </p>
+            `
+            : ""
+        }
+
         <h3 style="margin-top:30px;">Order Items</h3>
 
         <table style="width:100%;border-collapse:collapse;text-align:left;font-size:13px;">
@@ -427,6 +481,97 @@ async function sendOrderEmail(
 }
 
 // ==================================
+// PAYMENT PROOF VALIDATION
+// ==================================
+
+async function validatePaymentProof(
+  supabase: any,
+  paymentProofPath: unknown
+) {
+  if (
+    typeof paymentProofPath !== "string" ||
+    !/^pending\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i.test(
+      paymentProofPath
+    )
+  ) {
+    return {
+      valid: false,
+      error: "Please upload a valid payment receipt.",
+    };
+  }
+
+  const extension = paymentProofPath.split(".").pop()?.toLowerCase();
+
+  const { data: proofBlob, error: downloadError } =
+    await supabase.storage
+      .from(PAYMENT_PROOF_BUCKET)
+      .download(paymentProofPath);
+
+  if (downloadError || !proofBlob) {
+    console.error("Payment proof download error:", downloadError);
+
+    return {
+      valid: false,
+      error: "Payment receipt was not found. Please upload it again.",
+    };
+  }
+
+  // Check actual file size
+  if (
+    proofBlob.size <= 0 ||
+    proofBlob.size > MAX_PAYMENT_PROOF_SIZE
+  ) {
+    return {
+      valid: false,
+      error: `Payment receipt size is ${(proofBlob.size / 1024 / 1024).toFixed(2)} MB. Maximum allowed is 7 MB.`,
+    };
+  }
+
+  const bytes = new Uint8Array(await proofBlob.arrayBuffer());
+
+  const isJpeg =
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff;
+
+  const isPng =
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a;
+
+  const isWebp =
+    bytes.length >= 12 &&
+    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+
+  const actualExtension = isJpeg
+    ? "jpg"
+    : isPng
+      ? "png"
+      : isWebp
+        ? "webp"
+        : null;
+
+  if (!actualExtension || actualExtension !== extension) {
+    return {
+      valid: false,
+      error: "The uploaded file is not a valid JPG, PNG, or WEBP image.",
+    };
+  }
+
+  return {
+    valid: true,
+    extension,
+  };
+}
+// ==================================
 // MAIN EDGE FUNCTION
 // ==================================
 
@@ -448,7 +593,9 @@ Deno.serve(async (req: Request) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
+    // ==================================
     // AUTHENTICATION
+    // ==================================
 
     let authenticatedUser: any = null;
 
@@ -484,7 +631,9 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // ==================================
     // REQUEST BODY
+    // ==================================
 
     const body = await req.json();
 
@@ -493,21 +642,23 @@ Deno.serve(async (req: Request) => {
       items,
       turnstileToken,
       couponCode: requestedCouponCode,
+      action,
+      fileName,
+      fileType,
+      fileSize,
+      paymentProofPath,
     } = body;
 
+    // ==================================
     // TURNSTILE SECURITY
+    // ==================================
 
-    if (!turnstileToken || typeof turnstileToken !== "string") {
-      return response(
-        { error: "Please complete the security check." },
-        400
-      );
-    }
+    let turnstileValid = false;
 
-    const secret = Deno.env.get("TURNSTILE_SECRET_KEY");
-
-    if (!secret) {
-      console.error("Turnstile secret is missing");
+    try {
+      turnstileValid = await verifyTurnstile(turnstileToken);
+    } catch (turnstileError) {
+      console.error("Turnstile configuration error:", turnstileError);
 
       return response(
         { error: "Security configuration error." },
@@ -515,32 +666,93 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const verification = await fetch(
-      "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({
-          secret,
-          response: turnstileToken,
-        }),
-      }
-    );
-
-    const verificationResult = await verification.json();
-
-    if (!verificationResult.success) {
+    if (!turnstileValid) {
       return response(
-        { error: "Security verification failed." },
+        { error: "Security verification failed. Please try again." },
         403
       );
     }
 
-    // CUSTOMER VALIDATION
+    // ==================================
+    // CREATE PAYMENT UPLOAD URL
+    // ==================================
 
-    if (!customer || typeof customer !== "object") {
+    if (action === "create-payment-upload") {
+      const extension =
+        typeof fileType === "string"
+          ? ALLOWED_PROOF_TYPES[fileType]
+          : null;
+
+      if (!extension) {
+        return response(
+          {
+            error: "Only JPG, PNG and WEBP images are allowed.",
+          },
+          400
+        );
+      }
+
+      if (
+        typeof fileSize !== "number" ||
+        !Number.isFinite(fileSize) ||
+        fileSize <= 0 ||
+        fileSize > MAX_PAYMENT_PROOF_SIZE
+      ) {
+        return response(
+          {
+            error: "Image size must not exceed 7 MB.",
+          },
+          400
+        );
+      }
+
+      if (
+        typeof fileName !== "string" ||
+        !fileName.trim() ||
+        fileName.length > 255
+      ) {
+        return response(
+          { error: "Invalid image file." },
+          400
+        );
+      }
+
+      const proofPath =
+        `pending/${crypto.randomUUID()}.${extension}`;
+
+      const { data: uploadData, error: uploadError } =
+        await supabase.storage
+          .from(PAYMENT_PROOF_BUCKET)
+          .createSignedUploadUrl(proofPath);
+
+      if (uploadError || !uploadData) {
+        console.error(
+          "Payment upload URL error:",
+          uploadError
+        );
+
+        return response(
+          { error: "Unable to prepare image upload." },
+          500
+        );
+      }
+
+      return response({
+        success: true,
+        path: uploadData.path,
+        token: uploadData.token,
+      });
+    }
+
+    // ==================================
+    // CUSTOMER VALIDATION
+    // ==================================
+
+    if (
+      !customer ||
+      typeof customer !== "object" ||
+      Array.isArray(customer)
+    ) {
       return response(
         { error: "Customer information is missing." },
         400
@@ -601,6 +813,31 @@ Deno.serve(async (req: Request) => {
     }
 
     // ==================================
+    // EMAIL VALIDATION
+    // ==================================
+
+    let customerEmail: string | null = null;
+
+    if (
+      customer.email !== undefined &&
+      customer.email !== null &&
+      customer.email !== ""
+    ) {
+      if (
+        typeof customer.email !== "string" ||
+        customer.email.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())
+      ) {
+        return response(
+          { error: "Invalid email." },
+          400
+        );
+      }
+
+      customerEmail = customer.email.trim().toLowerCase();
+    }
+
+    // ==================================
     // SMART SHIPPING VALIDATION
     // ==================================
 
@@ -657,39 +894,46 @@ Deno.serve(async (req: Request) => {
       throw new Error("Invalid shipping fee");
     }
 
-    // Use verified shipping data
-
     const verifiedCustomer = {
       ...customer,
       country: "Egypt",
       city: shippingArea,
+      email: customerEmail,
       governorate: shippingGovernorate,
       area: shippingArea,
     };
 
-    // ITEMS VALIDATION
+    // ==================================
+ // ITEMS VALIDATION - DEBUG
 
-    if (
-      !Array.isArray(items) ||
-      items.length === 0 ||
-      items.length > 30
-    ) {
-      return response(
-        { error: "Invalid cart items." },
-        400
-      );
-    }
-
+if (
+  !Array.isArray(items) ||
+  items.length === 0 ||
+  items.length > 30
+) {
+  return response(
+    {
+      error: "Invalid cart items.",
+      debug: {
+        itemsType: typeof items,
+        isArray: Array.isArray(items),
+        itemsLength: Array.isArray(items) ? items.length : null,
+        bodyKeys: Object.keys(body || {}),
+        actionValue: action,
+        actionType: typeof action,
+      },
+    },
+    400
+  );
+}
+    // ==================================
     // PAYMENT VALIDATION
+    // ==================================
 
     const allowedPayments = [
-      "Cash on Delivery",
-      "Vodafone Cash",
-      "Orange Cash",
-      "Etisalat Cash",
-      "WE Pay",
-      "Bank Transfer",
-    ];
+  "Mobile Wallet",
+  "Visa",
+];
 
     if (!allowedPayments.includes(customer.payment)) {
       return response(
@@ -698,22 +942,38 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // EMAIL VALIDATION
+    let verifiedPaymentProofPath: string | null = null;
 
-    if (
-      customer.email &&
-      (
-        typeof customer.email !== "string" ||
-        customer.email.length > 254
-      )
-    ) {
+    if (customer.payment === "Mobile Wallet") {
+      const proofValidation = await validatePaymentProof(
+        supabase,
+        paymentProofPath
+      );
+
+      if (!proofValidation.valid) {
+        return response(
+          {
+            error:
+              proofValidation.error ||
+              "Invalid payment receipt.",
+          },
+          400
+        );
+      }
+
+      verifiedPaymentProofPath = paymentProofPath;
+    } else if (paymentProofPath) {
       return response(
-        { error: "Invalid email." },
+        {
+          error: "Payment receipt is only accepted for Mobile Wallet payments.",
+        },
         400
       );
     }
 
+    // ==================================
     // COUPON VALIDATION
+    // ==================================
 
     let couponCode: string | null = null;
 
@@ -735,7 +995,23 @@ Deno.serve(async (req: Request) => {
       couponCode = requestedCouponCode.trim().toUpperCase();
     }
 
+    // ==================================
     // PRODUCT IDS VALIDATION
+    // ==================================
+
+    if (
+      items.some(
+        (item: any) =>
+          !item ||
+          typeof item !== "object" ||
+          Array.isArray(item)
+      )
+    ) {
+      return response(
+        { error: "Invalid cart item information." },
+        400
+      );
+    }
 
     const productIds = items.map(
       (item: any) => Number(item.product_id)
@@ -752,7 +1028,9 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // ==================================
     // QUANTITY AND OPTIONS VALIDATION
+    // ==================================
 
     for (const item of items) {
       if (
@@ -779,7 +1057,9 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // FETCH PRODUCTS WITH CATEGORY AND FLASH SALE FIELDS
+    // ==================================
+    // FETCH PRODUCTS
+    // ==================================
 
     const uniqueIds = [...new Set(productIds)];
 
@@ -808,9 +1088,10 @@ Deno.serve(async (req: Request) => {
 
     let itemCount = 0;
 
+    // ==================================
     // PROCESS ORDER ITEMS
-
-    for (const item of items) {
+    // ==================================
+        for (const item of items) {
       const product: any = productMap.get(
         String(Number(item.product_id))
       );
@@ -835,8 +1116,6 @@ Deno.serve(async (req: Request) => {
         (stockNeeded.get(Number(product.id)) || 0) + quantity
       );
 
-      // ORIGINAL AND FLASH SALE PRICES
-
       const {
         originalPrice,
         finalPrice,
@@ -851,8 +1130,6 @@ Deno.serve(async (req: Request) => {
         throw new Error("Invalid product price");
       }
 
-      // SAVE BOTH PRICES AND PRODUCT CATEGORY
-
       orderItems.push({
         product_id: product.id,
         product_name: product.name,
@@ -865,12 +1142,20 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // ==================================
     // STOCK VALIDATION
+    // ==================================
 
     for (const [productId, quantity] of stockNeeded) {
       const product: any = productMap.get(String(productId));
 
-      if (quantity > Number(product.stock)) {
+      const availableStock = Number(product?.stock);
+
+      if (
+        !Number.isFinite(availableStock) ||
+        availableStock < 0 ||
+        quantity > availableStock
+      ) {
         return response(
           {
             error: `Insufficient stock for ${product.name}.`,
@@ -880,7 +1165,9 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // ==================================
     // SUBTOTAL AFTER FLASH SALE
+    // ==================================
 
     const subtotal = roundMoney(
       orderItems.reduce(
@@ -889,7 +1176,9 @@ Deno.serve(async (req: Request) => {
       )
     );
 
-    // TOTAL FLASH SALE SAVINGS
+    // ==================================
+    // FLASH SALE SAVINGS
+    // ==================================
 
     const flashSaleDiscount = roundMoney(
       orderItems.reduce(
@@ -956,7 +1245,14 @@ Deno.serve(async (req: Request) => {
       ? Number(applicableOffer.discount_percent)
       : 0;
 
-    // Bundle discount is calculated after the campaign discount.
+    if (
+      !Number.isFinite(discountPercent) ||
+      discountPercent < 0 ||
+      discountPercent > 100
+    ) {
+      throw new Error("Invalid bundle discount configuration");
+    }
+
     const subtotalAfterCampaign = roundMoney(
       Math.max(0, subtotal - campaignDiscountAmount)
     );
@@ -964,8 +1260,6 @@ Deno.serve(async (req: Request) => {
     const discountAmount = roundMoney(
       (subtotalAfterCampaign * discountPercent) / 100
     );
-
-    // TOTAL AFTER CAMPAIGN AND BUNDLE DISCOUNTS
 
     const totalAfterBundle = roundMoney(
       Math.max(
@@ -1010,6 +1304,9 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      // The RPC has reserved one use. Mark it immediately so the catch
+      // handler can release it if any later validation fails.
+      redeemedCouponCode = couponCode;
       couponDiscountPercent = Number(couponPercent);
 
       if (
@@ -1019,8 +1316,6 @@ Deno.serve(async (req: Request) => {
       ) {
         throw new Error("Invalid coupon discount");
       }
-
-      redeemedCouponCode = couponCode;
 
       couponDiscountAmount = roundMoney(
         (totalAfterBundle * couponDiscountPercent) / 100
@@ -1094,6 +1389,11 @@ Deno.serve(async (req: Request) => {
         coupon_discount_percent: couponDiscountPercent,
         coupon_discount_amount: couponDiscountAmount,
 
+        payment_proof_url: null,
+
+        payment_proof_status:
+          verifiedPaymentProofPath ? "pending" : "not_submitted",
+
         total,
         status: "pending",
         payment_status: "pending",
@@ -1106,7 +1406,9 @@ Deno.serve(async (req: Request) => {
       throw new Error("Order creation failed");
     }
 
+    // ==================================
     // SAVE ORDER ITEMS
+    // ==================================
 
     const itemsWithOrderId = orderItems.map((item) => ({
       product_id: item.product_id,
@@ -1134,11 +1436,88 @@ Deno.serve(async (req: Request) => {
       throw new Error("Order items creation failed");
     }
 
+    // ==================================
+    // MOVE PAYMENT PROOF TO ORDER FOLDER
+    // ==================================
+
+    let finalPaymentProofPath: string | null = null;
+
+    if (verifiedPaymentProofPath) {
+      const extension =
+        verifiedPaymentProofPath.split(".").pop()?.toLowerCase();
+
+      const destinationPath =
+        `orders/${order.id}/${crypto.randomUUID()}.${extension}`;
+
+      const { error: moveError } = await supabase.storage
+        .from(PAYMENT_PROOF_BUCKET)
+        .move(
+          verifiedPaymentProofPath,
+          destinationPath
+        );
+
+      if (moveError) {
+        console.error("Payment proof move error:", moveError);
+
+        await supabase
+          .from("order_items")
+          .delete()
+          .eq("order_id", order.id);
+
+        await supabase
+          .from("orders")
+          .delete()
+          .eq("id", order.id);
+
+        throw new Error("Payment proof could not be attached to order");
+      }
+
+      finalPaymentProofPath = destinationPath;
+
+      const { error: proofUpdateError } = await supabase
+        .from("orders")
+        .update({
+          payment_proof_url: finalPaymentProofPath,
+          payment_proof_status: "pending",
+        })
+        .eq("id", order.id);
+
+      if (proofUpdateError) {
+        console.error(
+          "Payment proof database update error:",
+          proofUpdateError
+        );
+
+        await supabase.storage
+          .from(PAYMENT_PROOF_BUCKET)
+          .move(
+            destinationPath,
+            verifiedPaymentProofPath
+          );
+
+        await supabase
+          .from("order_items")
+          .delete()
+          .eq("order_id", order.id);
+
+        await supabase
+          .from("orders")
+          .delete()
+          .eq("id", order.id);
+
+        throw new Error("Payment proof could not be saved");
+      }
+    }
+
+    // ==================================
     // ORDER SUCCESSFULLY SAVED
+    // ==================================
 
     redeemedCouponCode = null;
 
+    // ==================================
     // SEND ORDER EMAIL
+    // ==================================
 
     try {
       await sendOrderEmail(
@@ -1157,7 +1536,7 @@ Deno.serve(async (req: Request) => {
         couponCode,
         couponDiscountPercent,
         couponDiscountAmount,
-       shippingFee,
+        finalShippingFee,
         total
       );
     } catch (emailError) {
@@ -1167,7 +1546,9 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // ==================================
     // SUCCESS RESPONSE
+    // ==================================
 
     return response(
       {
@@ -1182,13 +1563,18 @@ Deno.serve(async (req: Request) => {
         campaign_id: selectedCampaign
           ? String(selectedCampaign.id)
           : null,
+
         campaign_name: selectedCampaign?.name || null,
+
         campaign_discount_type:
           selectedCampaign?.discount_type || null,
+
         campaign_discount_value: Number(
           selectedCampaign?.discount_value || 0
         ),
+
         campaign_discount_amount: campaignDiscountAmount,
+
         campaign_shipping_discount: campaignShippingDiscount,
 
         discount_percent: discountPercent,
@@ -1202,6 +1588,9 @@ Deno.serve(async (req: Request) => {
         area: shippingArea,
         shipping_fee: finalShippingFee,
 
+        payment_proof_status:
+          verifiedPaymentProofPath ? "pending" : "not_submitted",
+
         total,
       },
       201
@@ -1210,7 +1599,9 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     console.error("Order error:", error);
 
-    // RELEASE COUPON IF ORDER CREATION FAILED
+    // ==================================
+    // RELEASE COUPON IF ORDER FAILED
+    // ==================================
 
     if (redeemedCouponCode && supabase) {
       const { error: releaseError } = await supabase.rpc(
@@ -1228,11 +1619,18 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return response(
-      {
-        error: "Unable to place your order. Please try again.",
-      },
-      500
-    );
+
+   console.error("SUPER ENDPOINT ERROR:", error);
+
+return response(
+  {
+    error: "Unable to place your order. Please try again.",
+    debug: {
+      message: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : null,
+    },
+  },
+  500
+);
   }
 });
