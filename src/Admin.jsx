@@ -13,7 +13,7 @@ function Admin() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [adminError, setError] = useState("");
 
   const [orders, setOrders] = useState([]);
   const [orderItems, setOrderItems] = useState([]);
@@ -81,6 +81,7 @@ const [homepageAnalyticsError, setHomepageAnalyticsError] = useState("");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [draggingImageIndex, setDraggingImageIndex] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
+  const [orderImagePreview, setOrderImagePreview] = useState(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const emptyProduct = {
@@ -1217,11 +1218,37 @@ async function deleteCampaign(campaign) {
   function getOrderItemImage(item) {
     const product = products.find(
       (p) =>
+        (item.product_id != null && String(p.id) === String(item.product_id)) ||
         (p.name || "").trim().toLowerCase() ===
-        (item.product_name || "").trim().toLowerCase()
+          (item.product_name || "").trim().toLowerCase()
     );
 
-    return product?.image_urls?.[0] || product?.image_url || "";
+    const itemImages = Array.isArray(item.image_urls)
+      ? item.image_urls
+      : [];
+
+    return (
+      item.image_url ||
+      item.product_image ||
+      item.image ||
+      itemImages[0] ||
+      product?.image_urls?.[0] ||
+      product?.image_url ||
+      ""
+    );
+  }
+
+  function getPaymentProofValue(order) {
+    return (
+      order.payment_proof_url ||
+      order.payment_proof_path ||
+      order.transfer_proof_url ||
+      order.transfer_receipt_url ||
+      order.receipt_url ||
+      order.proof_url ||
+      order.payment_proof ||
+      ""
+    );
   }
 
   const formatDate = (date) =>
@@ -2067,13 +2094,28 @@ async function downloadInvoice(order, items) {
   async function viewPaymentProof(proofPath) {
     if (!proofPath) return;
 
+    // Some uploads store a complete public/signed URL; others store a path
+    // inside the payment-proofs bucket.
+    const proofUrl = String(proofPath);
+    if (/^https?:\/\//i.test(proofUrl)) {
+      window.open(proofUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    let storagePath = proofUrl.replace(/^\/+/, "");
+    const bucketMarker = "payment-proofs/";
+    const markerIndex = storagePath.indexOf(bucketMarker);
+    if (markerIndex >= 0) {
+      storagePath = storagePath.slice(markerIndex + bucketMarker.length);
+    }
+
     const { data, error } = await supabase.storage
       .from("payment-proofs")
-      .createSignedUrl(proofPath, 300);
+      .createSignedUrl(storagePath, 300);
 
     if (error || !data?.signedUrl) {
-      console.error("Payment proof URL error:", error);
-      alert("Unable to open payment proof. Please check Storage permissions.");
+      console.error("Payment proof URL error:", error, { proofPath, storagePath });
+      alert("Unable to open payment proof. Please check the payment-proofs storage bucket and file path.");
       return;
     }
 
@@ -2720,7 +2762,7 @@ async function downloadInvoice(order, items) {
               required
             />
 
-            {error && <div className="admin-error">{error}</div>}
+            {adminError && <div className="admin-error">{adminError}</div>}
 
             <button className="admin-primary-btn" type="submit">
               SIGN IN <span>→</span>
@@ -3508,7 +3550,12 @@ console.log("MATCHED ITEMS:", items);
                           <p>{order.address || "No address provided"}</p>
                         </div>
 
-                        {order.payment_method === "Mobile Wallet" && (
+                        {(
+                          /wallet|vodafone|orange|etisalat|we pay|bank|transfer/i.test(
+                            String(order.payment_method || "")
+                          ) ||
+                          getPaymentProofValue(order)
+                        ) && (
                           <div
                             className="admin-payment-proof"
                             style={{
@@ -3527,7 +3574,7 @@ console.log("MATCHED ITEMS:", items);
                               </span>
                             </div>
 
-                            {order.payment_proof_url ? (
+                            {getPaymentProofValue(order) ? (
                               <>
                                 <p style={{ margin: "10px 0", color: "#bbb", fontSize: "13px" }}>
                                   Review the customer's uploaded transfer receipt before approving payment.
@@ -3535,7 +3582,7 @@ console.log("MATCHED ITEMS:", items);
                                 <button
                                   type="button"
                                   className="admin-primary-btn"
-                                  onClick={() => viewPaymentProof(order.payment_proof_url)}
+                                  onClick={() => viewPaymentProof(getPaymentProofValue(order))}
                                 >
                                   VIEW TRANSFER RECEIPT ↗
                                 </button>
@@ -3578,8 +3625,30 @@ console.log("MATCHED ITEMS:", items);
                               return (
                                 <div className="admin-item-row" key={item.id}>
                                   {imageUrl ? (
-                                    <img className="admin-order-product-image" src={imageUrl} alt={item.product_name}
-                                      onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                                    <button
+                                      type="button"
+                                      onClick={() => setOrderImagePreview({
+                                        url: imageUrl,
+                                        title: item.product_name || "Order product",
+                                      })}
+                                      aria-label={`View image of ${item.product_name || "product"}`}
+                                      title="Click to view product image"
+                                      style={{
+                                        display: "block",
+                                        padding: 0,
+                                        border: 0,
+                                        background: "transparent",
+                                        cursor: "zoom-in",
+                                        flex: "0 0 auto",
+                                      }}
+                                    >
+                                      <img
+                                        className="admin-order-product-image"
+                                        src={imageUrl}
+                                        alt={item.product_name}
+                                        onError={(e) => { e.currentTarget.style.display = "none"; }}
+                                      />
+                                    </button>
                                   ) : (
                                     <div className="admin-order-product-placeholder">ALTMAX</div>
                                   )}
@@ -5476,6 +5545,69 @@ console.log("MATCHED ITEMS:", items);
             alt="Product image preview"
             onClick={(e) => e.stopPropagation()}
           />
+        </div>
+      )}
+
+      {orderImagePreview && (
+        <div
+          role="presentation"
+          onClick={() => setOrderImagePreview(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10050,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "24px",
+            background: "rgba(0, 0, 0, 0.92)",
+            backdropFilter: "blur(8px)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setOrderImagePreview(null)}
+            aria-label="Close image preview"
+            style={{
+              position: "absolute",
+              top: "20px",
+              right: "24px",
+              width: "44px",
+              height: "44px",
+              border: "1px solid #555",
+              borderRadius: "50%",
+              background: "#111",
+              color: "#fff",
+              fontSize: "28px",
+              cursor: "pointer",
+            }}
+          >
+            ×
+          </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: "min(900px, 95vw)",
+              maxHeight: "90vh",
+              textAlign: "center",
+            }}
+          >
+            <img
+              src={orderImagePreview.url}
+              alt={orderImagePreview.title}
+              style={{
+                display: "block",
+                maxWidth: "100%",
+                maxHeight: "82vh",
+                objectFit: "contain",
+                borderRadius: "10px",
+                margin: "0 auto",
+              }}
+            />
+            <p style={{ color: "#fff", marginTop: "12px", fontWeight: 700 }}>
+              {orderImagePreview.title}
+            </p>
+          </div>
         </div>
       )}
     </section>
