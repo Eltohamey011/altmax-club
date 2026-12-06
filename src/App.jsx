@@ -3151,12 +3151,11 @@ console.log("ORDER CUSTOMER DEBUG:", customer);
   </div>
 
   <div className="footer-contact">
-    <p>
-      {isArabic
-        ? "ميت غمر، محافظة الدقهلية، مصر"
-        : "Mit Ghamr, Dakahlia, Egypt"}
-    </p>
-
+  <p>
+    {isArabic
+      ? "دقادوس، ميت غمر، محافظة الدقهلية، مصر"
+      : "Daqadous, Mit Ghamr, Dakahlia, Egypt"}
+  </p>
     <a href="https://wa.me/201505309230" target="_blank" rel="noreferrer">
       +20 150 530 9230
     </a>
