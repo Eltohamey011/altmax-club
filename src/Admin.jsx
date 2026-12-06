@@ -36,6 +36,7 @@ const [homepageAnalyticsError, setHomepageAnalyticsError] = useState("");
   const [categorySaving, setCategorySaving] = useState(false);
 
   const [deletingOrderId, setDeletingOrderId] = useState(null);
+  const [deletingProductId, setDeletingProductId] = useState(null);
 
   const [bundleOffers, setBundleOffers] = useState([]);
   const [offersLoading, setOffersLoading] = useState(false);
@@ -2439,6 +2440,83 @@ async function downloadInvoice(order, items) {
     await loadProducts();
   }
 
+  async function deleteProduct(product) {
+    if (deletingProductId) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${product.name}"?\n\nThe product will be permanently deleted if it is not linked to previous orders. If it is linked to an order, it will be hidden from the store and kept in your records.`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingProductId(product.id);
+
+    const { error: deleteError } = await supabase
+      .from("products")
+      .delete()
+      .eq("id", product.id);
+
+    if (deleteError) {
+      console.error("Delete product error:", deleteError);
+
+      // Preserve products referenced by previous orders: archive them instead.
+      const isForeignKeyError =
+        deleteError.code === "23503" ||
+        String(deleteError.message || "").toLowerCase().includes("foreign key constraint");
+
+      if (isForeignKeyError) {
+        const { error: hideError } = await supabase
+          .from("products")
+          .update({ is_active: false })
+          .eq("id", product.id);
+
+        if (hideError) {
+          console.error("Archive product error:", hideError);
+          alert(
+            "The product is linked to previous orders, so it cannot be permanently deleted. It also could not be hidden: " +
+              hideError.message
+          );
+          setDeletingProductId(null);
+          return;
+        }
+
+        setProducts((current) =>
+          current.map((item) =>
+            item.id === product.id ? { ...item, is_active: false } : item
+          )
+        );
+
+        if (editingProduct === product.id) {
+          setEditingProduct(null);
+          setProductForm(emptyProduct);
+          setProductImages([]);
+          setPreviewImage(null);
+        }
+
+        setDeletingProductId(null);
+        alert(
+          `"${product.name}" is linked to previous orders, so it was hidden from the store instead of being deleted. Existing orders and invoices will remain intact.`
+        );
+        return;
+      }
+
+      alert("Unable to delete this product: " + deleteError.message);
+      setDeletingProductId(null);
+      return;
+    }
+
+    setProducts((current) =>
+      current.filter((item) => item.id !== product.id)
+    );
+
+    if (editingProduct === product.id) {
+      startNewProduct();
+    }
+
+    setDeletingProductId(null);
+    alert("Product deleted successfully.");
+  }
+
   // FLASH SALE MANAGEMENT
 
   function getFlashSaleDraft(product) {
@@ -3710,15 +3788,18 @@ console.log("MATCHED ITEMS:", items);
                       value={productForm.category}
                       onChange={updateProductForm}
                     >
-                      {(categories.filter((category) => category.is_active).length
-                        ? categories.filter((category) => category.is_active)
+                      {(categories.length
+                        ? categories
                         : [
                             { category_key: "HOODIES", name_en: "HOODIES" },
                             { category_key: "SWEATPANTS", name_en: "SWEATPANTS" },
                             { category_key: "OVERSIZED", name_en: "OVERSIZED" },
                           ]
                       ).map((category) => (
-                        <option key={category.id || category.category_key} value={category.category_key}>
+                        <option
+                          key={category.id || category.category_key}
+                          value={category.category_key}
+                        >
                           {category.name_en || category.category_key}
                         </option>
                       ))}
@@ -4028,6 +4109,14 @@ console.log("MATCHED ITEMS:", items);
                                 PUBLISH
                               </button>
                             )}
+
+                            <button
+                              className="danger"
+                              onClick={() => deleteProduct(product)}
+                              disabled={deletingProductId === product.id || deletingProductId !== null}
+                            >
+                              {deletingProductId === product.id ? "DELETING..." : "DELETE"}
+                            </button>
                           </div>
                         </div>
                       </article>
