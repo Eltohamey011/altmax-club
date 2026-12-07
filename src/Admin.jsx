@@ -608,41 +608,40 @@ async function saveShippingZone(e) {
   setShippingSaving(true);
   setError("");
 
-  const zoneData = {
-    governorate,
-    area,
-    shipping_fee: shippingFee,
-    is_active: shippingForm.is_active,
-  };
+  try {
+    const zoneData = {
+      governorate,
+      area,
+      shipping_fee: shippingFee,
+      is_active: shippingForm.is_active,
+    };
 
-  let result;
+    const result = editingShippingZone
+      ? await supabase
+          .from("shipping_zones")
+          .update(zoneData)
+          .eq("id", editingShippingZone.id)
+      : await supabase
+          .from("shipping_zones")
+          .insert([zoneData]);
 
-  if (editingShippingZone) {
-    result = await supabase
-      .from("shipping_zones")
-      .update(zoneData)
-      .eq("id", editingShippingZone.id);
-  } else {
-    result = await supabase
-      .from("shipping_zones")
-      .insert([zoneData]);
-  }
+    if (result.error) {
+      console.error(result.error);
+      setError(result.error.message);
+      return;
+    }
 
-  if (result.error) {
-    console.error("Save shipping zone error:", result.error);
-    setError(
-      result.error.code === "23505"
-        ? "This area already exists in this governorate."
-        : result.error.message
-    );
-  } else {
     startNewShippingZone();
     await loadShippingZones();
+
+  } catch (error) {
+    console.error(error);
+    setError(error.message || "Something went wrong.");
+
+  } finally {
+    setShippingSaving(false);
   }
-
-  setShippingSaving(false);
 }
-
 async function toggleShippingZone(zone) {
   const { error } = await supabase
     .from("shipping_zones")
