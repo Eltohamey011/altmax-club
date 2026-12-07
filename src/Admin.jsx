@@ -315,7 +315,8 @@ const [campaignForm, setCampaignForm] = useState({
     const { data, error } = await supabase
       .from("products")
       .select("*")
-      .order("id", { ascending: false });
+      .order("sort_order", { ascending: true })
+      .order("id", { ascending: true });
 
     if (error) {
       console.error(error);
@@ -324,6 +325,47 @@ const [campaignForm, setCampaignForm] = useState({
 
     setProducts(data || []);
   }
+  async function moveProduct(productId, direction) {
+  const currentIndex = products.findIndex(
+    (product) => product.id === productId
+  );
+
+  const newIndex = currentIndex + direction;
+
+  if (currentIndex < 0 || newIndex < 0 || newIndex >= products.length) {
+    return;
+  }
+
+  const reorderedProducts = [...products];
+
+  [reorderedProducts[currentIndex], reorderedProducts[newIndex]] = [
+    reorderedProducts[newIndex],
+    reorderedProducts[currentIndex],
+  ];
+
+  setProducts(
+    reorderedProducts.map((product, index) => ({
+      ...product,
+      sort_order: index,
+    }))
+  );
+
+  const updates = await Promise.all(
+    reorderedProducts.map((product, index) =>
+      supabase
+        .from("products")
+        .update({ sort_order: index })
+        .eq("id", product.id)
+    )
+  );
+
+  const failedUpdate = updates.find((result) => result.error);
+
+  if (failedUpdate) {
+    alert("Unable to save product order: " + failedUpdate.error.message);
+    await loadProducts();
+  }
+}
 async function loadHomepageAnalytics() {
   setHomepageAnalyticsLoading(true);
   setHomepageAnalyticsError("");
@@ -2429,9 +2471,16 @@ async function downloadInvoice(order, items) {
         .update(productData)
         .eq("id", editingProduct);
     } else {
-      result = await supabase
-        .from("products")
-        .insert([productData]);
+     result = await supabase
+  .from("products")
+  .insert([
+    {
+      ...productData,
+      sort_order: products.length
+        ? Math.max(...products.map((p) => Number(p.sort_order) || 0)) + 1
+        : 0,
+    },
+  ]);
     }
 
     if (result.error) {
@@ -4164,29 +4213,53 @@ console.log("MATCHED ITEMS:", items);
                             product images
                           </p>
 
-                          <div className="admin-product-actions">
-                            <button onClick={() => editProduct(product)}>
-                              EDIT
-                            </button>
+                         <div className="admin-product-actions">
+  <button onClick={() => editProduct(product)}>
+    EDIT
+  </button>
 
-                            {product.is_active ? (
-                              <button className="danger" onClick={() => hideProduct(product)}>
-                                HIDE
-                              </button>
-                            ) : (
-                              <button className="success" onClick={() => showProduct(product)}>
-                                PUBLISH
-                              </button>
-                            )}
+  <button
+    type="button"
+    onClick={() => moveProduct(product.id, -1)}
+    disabled={
+      search.trim() !== "" ||
+      products.findIndex((p) => p.id === product.id) === 0
+    }
+    title="Move Up"
+  >
+    ↑
+  </button>
 
-                            <button
-                              className="danger"
-                              onClick={() => deleteProduct(product)}
-                              disabled={deletingProductId === product.id || deletingProductId !== null}
-                            >
-                              {deletingProductId === product.id ? "DELETING..." : "DELETE"}
-                            </button>
-                          </div>
+  <button
+    type="button"
+    onClick={() => moveProduct(product.id, 1)}
+    disabled={
+      search.trim() !== "" ||
+      products.findIndex((p) => p.id === product.id) === products.length - 1
+    }
+    title="Move Down"
+  >
+    ↓
+  </button>
+
+  {product.is_active ? (
+    <button className="danger" onClick={() => hideProduct(product)}>
+      HIDE
+    </button>
+  ) : (
+    <button className="success" onClick={() => showProduct(product)}>
+      PUBLISH
+    </button>
+  )}
+
+  <button
+    className="danger"
+    onClick={() => deleteProduct(product)}
+    disabled={deletingProductId === product.id || deletingProductId !== null}
+  >
+    {deletingProductId === product.id ? "DELETING..." : "DELETE"}
+  </button>
+</div>
                         </div>
                       </article>
                     );

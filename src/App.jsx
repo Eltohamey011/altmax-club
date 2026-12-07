@@ -282,9 +282,9 @@ const [selectedShippingArea, setSelectedShippingArea] = useState("");
           supabase
             .from("products")
             .select("*")
-            .eq("is_active", true)
-            .order("id", { ascending: true }),
-
+           .eq("is_active", true)
+           .order("sort_order", { ascending: true })
+           .order("id", { ascending: true }),
           supabase
             .from("bundle_offers")
             .select("*")
