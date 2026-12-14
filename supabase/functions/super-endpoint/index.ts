@@ -403,7 +403,7 @@ async function sendOrderEmail(
         <p><strong>Payment:</strong> ${escapeHtml(customer.payment)}</p>
 
         ${
-          customer.payment === "Mobile Wallet"
+          ["Mobile Wallet", "InstaPay"].includes(customer.payment)
             ? `
               <p style="color:#facc15;">
                 Payment proof uploaded — awaiting admin verification.
@@ -930,9 +930,15 @@ if (
     // PAYMENT VALIDATION
     // ==================================
 
-    const allowedPayments = [
+   const allowedPayments = [
+  "Cash on Delivery",
+  "Vodafone Cash",
+  "Orange Cash",
+  "Etisalat Cash",
+  "WE Pay",
+  "Bank Transfer",
   "Mobile Wallet",
-  "Visa",
+  "InstaPay",
 ];
 
     if (!allowedPayments.includes(customer.payment)) {
@@ -944,7 +950,7 @@ if (
 
     let verifiedPaymentProofPath: string | null = null;
 
-    if (customer.payment === "Mobile Wallet") {
+    if (["Mobile Wallet", "InstaPay"].includes(customer.payment)) {
       const proofValidation = await validatePaymentProof(
         supabase,
         paymentProofPath

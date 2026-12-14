@@ -185,6 +185,23 @@ const [shippingForm, setShippingForm] = useState({
   shipping_fee: 0,
   is_active: true,
 });
+// PAYMENT METHODS
+
+const [paymentMethods, setPaymentMethods] = useState([]);
+const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(false);
+const [paymentMethodsSaving, setPaymentMethodsSaving] = useState(false);
+const [editingPaymentMethod, setEditingPaymentMethod] = useState(null);
+
+const [paymentForm, setPaymentForm] = useState({
+  code: "",
+  name_en: "",
+  name_ar: "",
+  details_en: "",
+  details_ar: "",
+  is_active: true,
+  requires_proof: false,
+  sort_order: 0,
+});
 // SALES CAMPAIGNS
 
 const [campaigns, setCampaigns] = useState([]);
@@ -231,40 +248,40 @@ const [campaignForm, setCampaignForm] = useState({
     setUser(currentUser);
     setIsAdmin(!!admin);
 
-    if (admin) {
-      await Promise.all([
-        loadOrders(),
-        loadProducts(),
-        loadCategories(),
-        loadOrderItems(),
-        loadBundleOffers(),
-        loadCoupons(),
-        loadShippingZones(),
-      ]);
-    }
+  if (admin) {
+  await Promise.all([
+    loadOrders(),
+    loadProducts(),
+    loadCategories(),
+    loadOrderItems(),
+    loadBundleOffers(),
+    loadCoupons(),
+    loadShippingZones(),
+    loadPaymentMethods(),
+  ]);
+}
 
+setLoading(false);
+}
+
+async function login(e) {
+  e.preventDefault();
+  setError("");
+  setLoading(true);
+
+  const { error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+
+  if (error) {
+    setError("Email or password is incorrect.");
     setLoading(false);
+    return;
   }
 
-  async function login(e) {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (error) {
-      setError("Email or password is incorrect.");
-      setLoading(false);
-      return;
-    }
-
-    await checkSession();
-  }
-
+  await checkSession();
+}
   async function logout() {
     await supabase.auth.signOut();
 
@@ -564,8 +581,30 @@ async function loadShippingZones() {
 
   setShippingLoading(false);
 }
-// SHIPPING ZONES MANAGEMENT
 
+// LOAD PAYMENT METHODS
+
+async function loadPaymentMethods() {
+  setPaymentMethodsLoading(true);
+
+  const { data, error } = await supabase
+    .from("payment_methods")
+    .select("*")
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (error) {
+    console.error("Payment methods error:", error);
+    setError("Failed to load payment methods.");
+    setPaymentMethods([]);
+  } else {
+    setPaymentMethods(data || []);
+  }
+
+  setPaymentMethodsLoading(false);
+}
+
+// SHIPPING ZONES MANAGEMENT
 function startNewShippingZone() {
   setEditingShippingZone(null);
 
@@ -674,6 +713,132 @@ async function deleteShippingZone(zone) {
   }
 
   await loadShippingZones();
+}
+// PAYMENT METHODS MANAGEMENT
+
+function startNewPaymentMethod() {
+  setEditingPaymentMethod(null);
+
+  setPaymentForm({
+    code: "",
+    name_en: "",
+    name_ar: "",
+    details_en: "",
+    details_ar: "",
+    is_active: true,
+    requires_proof: false,
+    sort_order: paymentMethods.length + 1,
+  });
+}
+
+function editPaymentMethod(method) {
+  setEditingPaymentMethod(method);
+
+  setPaymentForm({
+    code: method.code || "",
+    name_en: method.name_en || "",
+    name_ar: method.name_ar || "",
+    details_en: method.details_en || "",
+    details_ar: method.details_ar || "",
+    is_active: method.is_active,
+    requires_proof: method.requires_proof,
+    sort_order: method.sort_order ?? 0,
+  });
+}
+
+async function savePaymentMethod(e) {
+  e.preventDefault();
+
+  if (
+    !paymentForm.code.trim() ||
+    !paymentForm.name_en.trim() ||
+    !paymentForm.name_ar.trim()
+  ) {
+    setError("Please enter the payment code and both names.");
+    return;
+  }
+
+  setPaymentMethodsSaving(true);
+  setError("");
+
+  try {
+    const methodData = {
+      code: paymentForm.code.trim().toLowerCase(),
+      name_en: paymentForm.name_en.trim(),
+      name_ar: paymentForm.name_ar.trim(),
+      details_en: paymentForm.details_en.trim(),
+      details_ar: paymentForm.details_ar.trim(),
+      is_active: paymentForm.is_active,
+      requires_proof: paymentForm.requires_proof,
+      sort_order: Number(paymentForm.sort_order) || 0,
+      updated_at: new Date().toISOString(),
+    };
+
+    const result = editingPaymentMethod
+      ? await supabase
+          .from("payment_methods")
+          .update(methodData)
+          .eq("id", editingPaymentMethod.id)
+      : await supabase
+          .from("payment_methods")
+          .insert([methodData]);
+
+    if (result.error) {
+      setError(result.error.message);
+      return;
+    }
+
+    startNewPaymentMethod();
+    await loadPaymentMethods();
+
+  } catch (error) {
+    console.error(error);
+    setError(error.message || "Something went wrong.");
+
+  } finally {
+    setPaymentMethodsSaving(false);
+  }
+}
+
+async function togglePaymentMethod(method) {
+  const { error } = await supabase
+    .from("payment_methods")
+    .update({
+      is_active: !method.is_active,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", method.id);
+
+  if (error) {
+    setError(error.message);
+    return;
+  }
+
+  await loadPaymentMethods();
+}
+
+async function deletePaymentMethod(method) {
+  const confirmed = window.confirm(
+    `Are you sure you want to delete ${method.name_en}?`
+  );
+
+  if (!confirmed) return;
+
+  const { error } = await supabase
+    .from("payment_methods")
+    .delete()
+    .eq("id", method.id);
+
+  if (error) {
+    setError(error.message);
+    return;
+  }
+
+  if (editingPaymentMethod?.id === method.id) {
+    startNewPaymentMethod();
+  }
+
+  await loadPaymentMethods();
 }
 // LOAD SALES CAMPAIGNS
 
@@ -2936,17 +3101,27 @@ async function downloadInvoice(order, items) {
           <b>{activeFlashSaleCount}</b>
         </button>
 
-        <button
-          className={`admin-side-link ${section === "shipping" ? "selected" : ""}`}
-          onClick={() => {
-            setSection("shipping");
-            setSearch("");
-          }}
-        >
-          <span>🚚</span> Shipping Zones
-          <b>{shippingZones.length}</b>
-        </button>
+       <button
+  className={`admin-side-link ${section === "shipping" ? "selected" : ""}`}
+  onClick={() => {
+    setSection("shipping");
+    setSearch("");
+  }}
+>
+  <span>🚚</span> Shipping Zones
+  <b>{shippingZones.length}</b>
+</button>
 
+<button
+  className={`admin-side-link ${section === "payments" ? "selected" : ""}`}
+  onClick={() => {
+    setSection("payments");
+    setSearch("");
+  }}
+>
+  <span>💳</span> Payments
+  <b>{paymentMethods.length}</b>
+</button>
         <button
           className={`admin-side-link ${section === "homepage-builder" ? "selected" : ""}`}
           onClick={() => {
@@ -3003,6 +3178,8 @@ async function downloadInvoice(order, items) {
 ? "Categories"
 : section === "shipping"
 ? "Shipping Zones"
+: section === "payments"
+? "Payment Methods"
 : section === "homepage-builder"
 ? "Homepage Builder"
 : section === "homepage-analytics"
@@ -5588,6 +5765,221 @@ console.log("MATCHED ITEMS:", items);
               )}
             </div>
           )}
+          {/* PAYMENT METHODS */}
+
+{section === "payments" && (
+  <div className="admin-section">
+    <div className="admin-section-heading">
+      <div>
+        <h2>Payment Methods</h2>
+        <p>Manage the payment options available to customers.</p>
+      </div>
+
+      <button type="button" onClick={startNewPaymentMethod}>
+        + ADD PAYMENT METHOD
+      </button>
+    </div>
+
+    <form className="admin-product-form" onSubmit={savePaymentMethod}>
+      <h3>
+        {editingPaymentMethod
+          ? "EDIT PAYMENT METHOD"
+          : "ADD NEW PAYMENT METHOD"}
+      </h3>
+
+      <div className="admin-form-grid">
+        <div>
+          <label>Payment Code</label>
+          <input
+            type="text"
+            value={paymentForm.code}
+            onChange={(e) =>
+              setPaymentForm({ ...paymentForm, code: e.target.value })
+            }
+            placeholder="e.g. instapay"
+            disabled={!!editingPaymentMethod}
+            required
+          />
+        </div>
+
+        <div>
+          <label>Name (English)</label>
+          <input
+            type="text"
+            value={paymentForm.name_en}
+            onChange={(e) =>
+              setPaymentForm({ ...paymentForm, name_en: e.target.value })
+            }
+            placeholder="e.g. InstaPay"
+            required
+          />
+        </div>
+
+        <div>
+          <label>Name (Arabic)</label>
+          <input
+            type="text"
+            value={paymentForm.name_ar}
+            onChange={(e) =>
+              setPaymentForm({ ...paymentForm, name_ar: e.target.value })
+            }
+            placeholder="مثال: إنستاباي"
+            required
+          />
+        </div>
+
+        <div>
+          <label>Sort Order</label>
+          <input
+            type="number"
+            value={paymentForm.sort_order}
+            onChange={(e) =>
+              setPaymentForm({ ...paymentForm, sort_order: e.target.value })
+            }
+          />
+        </div>
+      </div>
+
+      <div className="admin-form-grid">
+        <div>
+          <label>Payment Details (English)</label>
+          <textarea
+            value={paymentForm.details_en}
+            onChange={(e) =>
+              setPaymentForm({ ...paymentForm, details_en: e.target.value })
+            }
+            placeholder="Enter payment instructions..."
+          />
+        </div>
+
+        <div>
+          <label>Payment Details (Arabic)</label>
+          <textarea
+            value={paymentForm.details_ar}
+            onChange={(e) =>
+              setPaymentForm({ ...paymentForm, details_ar: e.target.value })
+            }
+            placeholder="أدخل تعليمات الدفع..."
+          />
+        </div>
+      </div>
+
+      <label className="admin-checkbox-label">
+        <input
+          type="checkbox"
+          checked={paymentForm.is_active}
+          onChange={(e) =>
+            setPaymentForm({ ...paymentForm, is_active: e.target.checked })
+          }
+        />
+        Active
+      </label>
+
+      <label className="admin-checkbox-label">
+        <input
+          type="checkbox"
+          checked={paymentForm.requires_proof}
+          onChange={(e) =>
+            setPaymentForm({
+              ...paymentForm,
+              requires_proof: e.target.checked,
+            })
+          }
+        />
+        Require Payment Proof
+      </label>
+
+      <div className="admin-form-bottom">
+        <button type="submit" disabled={paymentMethodsSaving}>
+          {paymentMethodsSaving
+            ? "SAVING..."
+            : editingPaymentMethod
+            ? "UPDATE METHOD"
+            : "ADD METHOD"}
+        </button>
+
+        {editingPaymentMethod && (
+          <button type="button" onClick={startNewPaymentMethod}>
+            CANCEL
+          </button>
+        )}
+      </div>
+    </form>
+
+    <div
+      className="admin-section-heading"
+      style={{ marginTop: "35px" }}
+    >
+      <div>
+        <h2>ALL PAYMENT METHODS</h2>
+        <p>{paymentMethods.length} methods configured.</p>
+      </div>
+    </div>
+
+    {paymentMethodsLoading ? (
+      <div className="admin-empty">Loading payment methods...</div>
+    ) : paymentMethods.length === 0 ? (
+      <div className="admin-empty">No payment methods added yet.</div>
+    ) : (
+      <div className="admin-table-wrapper">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Name</th>
+              <th>Details</th>
+              <th>Proof Required</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {paymentMethods.map((method) => (
+              <tr key={method.id}>
+                <td>{method.code}</td>
+                <td>
+                  {method.name_en}
+                  <br />
+                  {method.name_ar}
+                </td>
+                <td>
+                  {method.details_en || method.details_ar || "-"}
+                </td>
+                <td>{method.requires_proof ? "YES" : "NO"}</td>
+                <td>{method.is_active ? "ACTIVE" : "INACTIVE"}</td>
+                <td>
+                  <div className="admin-product-actions">
+                    <button
+                      type="button"
+                      onClick={() => editPaymentMethod(method)}
+                    >
+                      EDIT
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => togglePaymentMethod(method)}
+                    >
+                      {method.is_active ? "DISABLE" : "ACTIVATE"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => deletePaymentMethod(method)}
+                    >
+                      DELETE
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>
+)}
           <footer className="admin-footer">
             <span>ALTMAX CLUB</span>
             <span>WEAR THE DIFFERENCE.</span>
